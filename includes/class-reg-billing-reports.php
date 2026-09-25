@@ -609,6 +609,67 @@ class Olama_Reg_Billing_Reports {
      * Olama Core remains the source of family names and phone numbers. Financial
      * values are calculated from this module's posted invoice activity.
      */
+    /** Monthly scheduled and unpaid installments for families with active agreements. */
+    public static function get_agreement_monthly_dues_report( array $filters = [] ): array {
+        global $wpdb;
+
+        $year_id = absint( $filters['year_id'] ?? 0 );
+        $study_year = sanitize_text_field( $filters['study_year'] ?? '' );
+        $month = sanitize_text_field( $filters['month'] ?? '' );
+        $search = sanitize_text_field( $filters['search'] ?? '' );
+        if ( $month !== '' && ! preg_match( '/^\d{4}-(0[1-9]|1[0-2])$/', $month ) ) {
+            $month = '';
+        }
+
+        $where = [ "a.payer_type = 'family'", "a.status <> 'cancelled'", "i.status NOT IN ('draft', 'cancelled')", "inst.due_date IS NOT NULL" ];
+        $params = [];
+        if ( $year_id ) {
+            $where[] = 'a.academic_year_id = %d';
+            $params[] = $year_id;
+        }
+        if ( $study_year !== '' ) {
+            $where[] = 'a.study_year = %s';
+            $params[] = $study_year;
+        }
+        if ( $month !== '' ) {
+            $where[] = "DATE_FORMAT(inst.due_date, '%Y-%m') = %s";
+            $params[] = $month;
+        }
+        if ( $search !== '' ) {
+            $where[] = '(a.payer_id LIKE %s OR f.sponsor_full_name LIKE %s OR f.father_name LIKE %s OR f.mother_name LIKE %s)';
+            $like = '%' . $wpdb->esc_like( $search ) . '%';
+            array_push( $params, $like, $like, $like, $like );
+        }
+
+        $sql = "SELECT a.payer_id AS family_ref,
+                COALESCE(f.family_uid, '') AS core_family_uid,
+                COALESCE(NULLIF(f.oracle_family_id, ''), a.payer_id) AS family_number,
+                COALESCE(NULLIF(f.sponsor_full_name, ''), NULLIF(f.father_name, ''), NULLIF(f.mother_name, ''), a.payer_id) AS family_name,
+                COALESCE(f.father_mobile, '') AS father_mobile,
+                COALESCE(f.mother_mobile, '') AS mother_mobile,
+                DATE_FORMAT(inst.due_date, '%Y-%m') AS due_month,
+                ROUND(SUM(inst.amount_due), 2) AS scheduled_due,
+                ROUND(SUM(GREATEST(inst.amount_due - inst.amount_paid, 0)), 2) AS unpaid_due
+            FROM " . self::t( 'olama_invoice_installments' ) . " inst
+            INNER JOIN " . self::t( 'olama_agreements' ) . " a ON a.id = inst.agreement_id
+            INNER JOIN " . self::t( 'olama_invoices' ) . " i ON i.id = inst.invoice_id AND i.agreement_id = a.id
+            LEFT JOIN " . olama_core()->read_models()->table( 'families' ) . " f
+                ON f.family_uid = a.payer_id OR f.oracle_family_id = a.payer_id
+            WHERE " . implode( ' AND ', $where ) . "
+            GROUP BY a.payer_id, core_family_uid, family_number, family_name, father_mobile, mother_mobile, due_month
+            ORDER BY due_month, family_name, a.payer_id";
+        $rows = $wpdb->get_results( $params ? $wpdb->prepare( $sql, $params ) : $sql );
+        $summary = [ 'family_count' => 0, 'scheduled_due' => 0.0, 'unpaid_due' => 0.0 ];
+        $families = [];
+        foreach ( $rows as $row ) {
+            $families[ $row->family_ref ] = true;
+            $summary['scheduled_due'] += (float) $row->scheduled_due;
+            $summary['unpaid_due'] += (float) $row->unpaid_due;
+        }
+        $summary['family_count'] = count( $families );
+        return [ 'rows' => $rows, 'summary' => $summary, 'filters' => [ 'year_id' => $year_id, 'study_year' => $study_year, 'month' => $month, 'search' => $search ] ];
+    }
+
     public static function get_family_balances_report( array $filters = [] ): array {
         global $wpdb;
 

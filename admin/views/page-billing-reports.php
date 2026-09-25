@@ -130,6 +130,14 @@ $family_balances_report = Olama_Reg_Billing_Reports::get_family_balances_report(
 $family_balance_rows    = $family_balances_report['rows'];
 $family_balance_summary = $family_balances_report['summary'];
 
+$agreement_dues_report = Olama_Reg_Billing_Reports::get_agreement_monthly_dues_report( [
+    'year_id' => $year_id,
+    'month'   => sanitize_text_field( $_GET['due_month'] ?? '' ),
+    'search'  => sanitize_text_field( $_GET['agreement_search'] ?? '' ),
+] );
+$agreement_due_rows = $agreement_dues_report['rows'];
+$agreement_due_summary = $agreement_dues_report['summary'];
+
 $cheque_report = Olama_Reg_Billing_Reports::get_cheques_report( [
     'status' => sanitize_key( $_GET['cheque_status'] ?? '' ),
 ] );
@@ -571,6 +579,10 @@ function olama_reg_statement_text( string $key ): string {
             <span class="dashicons dashicons-groups"></span>
             كشف أرصدة العائلات
         </a>
+        <a class="<?php echo $active_tab === 'agreement_dues' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'agreement_dues', 'year_id' => $year_id ] ); ?>">
+            <span class="dashicons dashicons-calendar-alt"></span>
+            استحقاقات العقود الشهرية
+        </a>
         <a class="<?php echo $active_tab === 'cheques' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'cheques', 'year_id' => $year_id ] ); ?>">
             <span class="dashicons dashicons-tickets-alt"></span>
             <?php esc_html_e( 'طھظ‚ط±ظٹط± ط§ظ„ط´ظٹظƒط§طھ', 'olama-registration' ); ?>
@@ -897,6 +909,30 @@ function olama_reg_statement_text( string $key ): string {
                     </tbody>
                 </table>
             </div>
+        </div>
+    <?php elseif ( $active_tab === 'agreement_dues' ) : ?>
+        <div class="olama-reg-section">
+            <h3 class="olama-reg-section-title">استحقاقات العقود الشهرية للعائلات</h3>
+            <form method="get" class="olama-reg-grid olama-reg-grid--compact no-print">
+                <input type="hidden" name="page" value="olama-registration-reports">
+                <input type="hidden" name="report_tab" value="agreement_dues">
+                <div class="olama-reg-field"><label>العام الدراسي</label><select name="year_id">
+                    <?php foreach ( $years as $y ) : ?><option value="<?php echo esc_attr( $y->id ); ?>" <?php selected( $year_id, $y->id ); ?>><?php echo esc_html( $y->year_name ); ?></option><?php endforeach; ?>
+                </select></div>
+                <div class="olama-reg-field"><label>شهر الاستحقاق</label><input type="month" name="due_month" value="<?php echo esc_attr( $agreement_dues_report['filters']['month'] ); ?>"></div>
+                <div class="olama-reg-field"><label>بحث عن عائلة</label><input type="search" name="agreement_search" value="<?php echo esc_attr( $agreement_dues_report['filters']['search'] ); ?>"></div>
+                <div class="olama-reg-field"><button type="submit" class="olama-reg-btn olama-reg-btn--primary">عرض التقرير</button></div>
+                <div class="olama-reg-field"><button type="button" class="olama-reg-btn olama-reg-btn--secondary" onclick="window.print()">طباعة التقرير</button></div>
+            </form>
+            <p>عدد العائلات: <?php echo esc_html( $agreement_due_summary['family_count'] ); ?> · إجمالي المستحق: <?php echo esc_html( $money( $agreement_due_summary['scheduled_due'] ) ); ?> · المتبقي: <?php echo esc_html( $money( $agreement_due_summary['unpaid_due'] ) ); ?></p>
+            <div class="olama-reg-table-wrap"><table class="olama-reg-fin-table"><thead><tr><th>الشهر</th><th>رقم العائلة</th><th>اسم العائلة / ولي الأمر</th><th>المستحق</th><th>المتبقي غير المدفوع</th><th>هاتف الأب</th><th>هاتف الأم</th></tr></thead><tbody>
+                <?php if ( ! $agreement_due_rows ) : ?><tr><td colspan="7" class="olama-reg-empty-state">لا توجد استحقاقات مطابقة.</td></tr><?php endif; ?>
+                <?php foreach ( $agreement_due_rows as $row ) : ?><tr>
+                    <td><?php echo esc_html( $row->due_month ); ?></td><td><?php echo esc_html( $row->family_number ); ?></td><td><?php echo esc_html( $row->family_name ); ?></td>
+                    <td dir="ltr"><?php echo esc_html( $money( $row->scheduled_due ) ); ?></td><td dir="ltr"><strong><?php echo esc_html( $money( $row->unpaid_due ) ); ?></strong></td>
+                    <td dir="ltr"><?php echo esc_html( $row->father_mobile ?: '—' ); ?></td><td dir="ltr"><?php echo esc_html( $row->mother_mobile ?: '—' ); ?></td>
+                </tr><?php endforeach; ?>
+            </tbody></table></div>
         </div>
     <?php elseif ( $active_tab === 'family_statement' ) : ?>
         <div class="olama-reg-section">
