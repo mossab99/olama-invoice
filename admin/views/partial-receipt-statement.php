@@ -1,9 +1,5 @@
 <?php
 defined( 'ABSPATH' ) || exit;
-$methods = [
-    'cash' => 'نقدي', 'bank_transfer' => 'تحويل بنكي', 'cheque' => 'شيك',
-    'online' => 'دفع إلكتروني', 'reversal' => 'عكس قيد',
-];
 ?>
 <table class="family-ledger">
     <caption>ملخص فواتير العائلة بعد الخصومات والإشعارات (د.أ)</caption>
@@ -14,7 +10,7 @@ $methods = [
         <?php foreach ( $statement->invoices as $row ) : ?>
             <tr class="<?php echo $row === $selected ? 'current' : ''; ?>">
                 <td><bdi><?php echo esc_html( $row->invoice_number ); ?></bdi>
-                    <?php if ( $row === $selected ) echo '<br>فاتورة هذا السند'; ?>
+
                 </td>
                 <td dir="ltr"><?php echo esc_html( $row->school_year ?: '—' ); ?></td>
                 <td><?php echo esc_html( $row->description ?: '—' ); ?></td>
@@ -31,6 +27,13 @@ $methods = [
         </tr>
     </tbody>
 </table>
+<?php if ( $selected ) : ?>
+    <div class="allocation">
+        <?php echo $reversal ? 'عكس دفعة الفاتورة' : 'الفاتورة المرتبطة بهذا السند'; ?>
+        <bdi><?php echo esc_html( $selected->invoice_number ); ?></bdi>
+        · المتبقي منها <strong><bdi dir="ltr"><?php echo number_format( $selected->balance, 2 ); ?></bdi> د.أ</strong>
+    </div>
+<?php endif; ?>
 <table class="family-ledger">
     <caption>حركات الدفع المرحّلة للعائلة (د.أ)</caption>
     <thead><tr>
@@ -42,7 +45,7 @@ $methods = [
             ?>
             <tr class="<?php echo $current ? 'current' : ''; ?>">
                 <td><bdi><?php echo esc_html( Olama_Reg_Billing_Payment::get_receipt_number( $p ) ); ?></bdi>
-                    <?php if ( $current ) echo '<br>هذا السند'; ?>
+                    <?php if ( $current ) echo ' • هذا السند'; ?>
                 </td>
                 <td dir="ltr"><?php echo esc_html( $p->payment_date ); ?></td>
                 <td dir="ltr"><?php echo esc_html( $statement->invoices->{$p->invoice_id}->invoice_number ); ?></td>

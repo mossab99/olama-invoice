@@ -23,7 +23,7 @@ if ($action === 'print_receipt' && $payment_id) {
     $statement = $invoice && !empty($payment->family_uid) && $invoice->family_uid === $payment->family_uid
         ? Olama_Reg_Receipt_Statement::for_payment($payment) : null;
     $selected = $statement->invoices->{$payment->invoice_id} ?? null;
-    $receipt_items = $statement->items ?? $invoice->items ?? [];
+    $receipt_items = array_values($statement->items ?? $invoice->items ?? []);
     $receipt_discount = $selected->discount ?? $invoice->discount ?? 0;
     $reversal = (float) $payment->amount < 0;
     $account = $receipt['account'] ?? null;
@@ -33,455 +33,202 @@ if ($action === 'print_receipt' && $payment_id) {
     $received_by_name = $receipt['received_by_name'];
     $receipt_no = Olama_Reg_Billing_Payment::get_receipt_number($payment);
     $status_label = Olama_Reg_Billing_Payment::get_status_label($payment);
+    $school = get_option('olama_school_settings', []);
+    $school_name = $school['school_name_ar'] ?? 'مدارس أوتاد الإبداع';
+    $methods = [
+        'cash' => 'نقدي', 'bank_transfer' => 'تحويل بنكي', 'cheque' => 'شيك',
+        'online' => 'دفع إلكتروني', 'reversal' => 'عكس قيد',
+    ];
+    $agreement = !empty($invoice->agreement_id) ? Olama_Reg_Agreement::get($invoice->agreement_id) : null;
+    $fields = [
+        $ext_customer_name ? 'العميل' : 'ولي الأمر' => $family->family_name ?? $ext_customer_name ?? $payment->family_uid,
+        'تاريخ القبض' => $payment->payment_date,
+        'طريقة الدفع' => $methods[$payment->method] ?? $payment->method,
+        'الحساب' => $account->account_name ?? null,
+        'رقم العقد' => $agreement->agreement_number ?? null,
+        'الفاتورة' => $selected->invoice_number ?? $invoice->invoice_number ?? null,
+        'رقم المرجع' => $payment->reference,
+        'جلسة الصندوق' => $cash_session->session_no ?? null,
+        'عكس السند رقم' => $payment->reversed_payment_id ?? null,
+    ];
+    if ($method_details && $payment->method === 'cheque') {
+        $fields['حالة الشيك'] = Olama_Reg_Status_Labels::label($method_details->status, 'cheque');
+        $fields['الاستحقاق'] = $method_details->due_date ?? null;
+    } elseif ($method_details && $payment->method === 'bank_transfer') {
+        $fields['حالة التحويل'] = Olama_Reg_Status_Labels::label($method_details->status, 'bank_transfer');
+    } elseif ($method_details && $payment->method === 'online') {
+        $fields['مزود الدفع'] = $method_details->provider ?? null;
+        $fields['رقم العملية'] = $method_details->transaction_id ?? null;
+    }
+
+    $cards = [];
+    if ($statement) {
+        $cards[] = $statement->historical
+            ? ['رصيد العائلة قبل الحركة', $statement->balance + $payment->amount, '']
+            : ['صافي فواتير العائلة', $statement->total, ''];
+    } elseif ($invoice) {
+        $cards[] = ['إجمالي الفاتورة', $invoice->total, ''];
+    }
+    $cards[] = [$reversal ? 'قيمة العكس' : 'مبلغ هذا السند', $payment->amount, 'green'];
+    if ($statement) {
+        $cards[] = [$statement->historical ? 'متبقي العائلة بعد الحركة' : 'المتبقي على العائلة حالياً', $statement->balance, 'red'];
+    } elseif ($invoice) {
+        $cards[] = ['متبقي الفاتورة فقط', $invoice->balance, 'red'];
+    }
     ?>
-    <!DOCTYPE html>
+    <!doctype html>
     <html lang="ar" dir="rtl">
-
     <head>
-        <meta charset="UTF-8">
-        <title>سند قبض - <?php echo esc_html($receipt_no); ?></title>
+        <meta charset="utf-8">
+        <title>سند قبض | <?php echo esc_html($receipt_no); ?></title>
         <style>
-            body {
-                font-family: 'Tajawal', sans-serif;
-                margin: 50px;
-                color: #1a1a2e;
-                background: #fcfcfc;
+            @page{size:A4 portrait;margin:10mm}
+            *{box-sizing:border-box}
+            body{background:#edf1f5;color:#152e48;font:10pt/1.45 Tahoma,Arial;margin:0}
+            main{width:210mm;min-height:297mm;background:white;padding:10mm;margin:6mm auto;box-shadow:0 6px 25px #16335419}
+            nav{width:210mm;margin:5mm auto}
+            button{background:#153653;color:white;border:0;border-radius:6px;font:inherit;padding:2mm 6mm;cursor:pointer}
+            header,nav,footer,.sign{display:flex;justify-content:space-between;align-items:center}
+            header{border-top:1mm solid #dd850f;padding:3mm 0;border-bottom:1px solid #cad4de}
+            h1,h2{margin:0;font-size:15pt}
+            h2{font-size:14pt;color:#173451}
+            small,span{color:#50677b;font-size:9pt}
+            .info,.cards{display:grid;grid-template-columns:1fr 1fr;gap:1.6mm 5mm;margin:3mm 0}
+            .info span{display:inline-block;width:26mm}
+            .cards{grid-template-columns:repeat(3,1fr);gap:3mm;margin-bottom:1mm}
+            .cards div{padding:2mm;text-align:center;border:1px solid currentColor;border-radius:2mm;font-weight:bold}
+            .cards b{display:block;font:700 16pt Arial}
+            caption{text-align:right;font-weight:bold;font-size:10.5pt;margin:3mm 0 1.5mm;border-right:1mm solid #df8b1b;padding-right:2mm}
+            table{width:100%;border-collapse:collapse;text-align:center;font:9.5pt/1.4 Arial}
+            td,th{padding:1.25mm 1mm;border-bottom:1px solid #d6dfe6}
+            th{background:#f0f4f7;border-top:1px solid #c0cdd7}
+            tr{break-inside:avoid}
+            .current{background:#ecf8f0;color:#075937;font-weight:bold;border-right:1mm solid}
+            .sum{font-weight:bold;background:#fff7e8;border-bottom:1px solid #d19239}
+            .sign{margin:6mm 8mm 4mm;text-align:center}
+            .sign div{width:60mm}
+            .line{margin-top:7mm;border-top:1px dashed #8293a2}
+            footer{padding-top:2mm;border-top:1px solid #bac6ce;color:#536679;font-size:8.5pt}
+            @media print{nav{display:none}
+            main{width:auto;min-height:0;margin:0;padding:0;box-shadow:none}
+            body{background:white}
+            caption{break-after:avoid}
             }
-
-            .receipt-wrap {
-                max-width: 600px;
-                margin: 0 auto;
-                border: 2px solid #E8920A;
-                padding: 40px;
-                border-radius: 12px;
-                background: #fff;
-                position: relative;
-                box-shadow: 0 4px 15px rgba(232, 146, 10, 0.15);
+            header svg{margin-left:3mm}
+            header div:first-of-type{margin-left:auto}
+            h1,h2{margin-bottom:1mm}
+            em{font: bold 9pt Tahoma;color:#13654b;border:1px solid #a2d3c2;padding:.3mm 2mm;border-radius:5mm}
+            .cards div{border-width:0 0 .7mm;background:#fff7e9;color:#884400}
+            .cards .green{background:#edf9f3;color:#096844}
+            .cards .red{background:#fff0f1;color:#a22631}
+            .cards b:after{content:" د.أ";font:9pt Tahoma}
+            .allocation{padding:2mm 0;font-size:9.5pt;color:#173451}
+            .info>div{padding:1mm 0;border-bottom:1px dotted #cdd6de}
+            td,th{font-family:Tahoma,Arial;font-variant-numeric:tabular-nums}
+            td:last-child{font-weight:bold}
+            th{color:#173451}
+            thead{display:table-header-group}
+            button:hover{background:#285a82}
+            @media screen{main{min-height:auto;border-radius:3mm}
+            nav{font-weight:bold}
             }
-
-            .receipt-wrap::before {
-                content: '';
-                position: absolute;
-                left: 0;
-                top: 0;
-                width: 100%;
-                height: 8px;
-                background: linear-gradient(90deg, #E8920A, #FFA726);
+            @media print{*{print-color-adjust:exact}
+            header,.cards,.sign,footer{break-inside:avoid}
+            .sum{break-before:avoid}
             }
-
-            .header-table {
-                width: 100%;
-                border-collapse: collapse;
-                margin-bottom: 30px;
-                border-bottom: 2px solid #f0f0f0;
-                padding-bottom: 15px;
-            }
-
-            .logo-title {
-                font-size: 22px;
-                font-weight: 800;
-                color: #E8920A;
-            }
-
-            .receipt-title {
-                font-size: 26px;
-                font-weight: 800;
-                text-align: left;
-                color: #1a1a2e;
-            }
-
-            .receipt-no {
-                font-size: 14px;
-                color: #6B7280;
-                font-weight: 700;
-                text-align: left;
-                margin-top: 4px;
-            }
-
-            .content-table {
-                width: 100%;
-                border-collapse: collapse;
-                margin-bottom: 30px;
-            }
-
-            .content-table td {
-                padding: 10px 6px;
-                border-bottom: 1px dashed #f0f0f0;
-                font-size: 14px;
-            }
-
-            .label {
-                font-weight: 700;
-                color: #6B7280;
-                width: 140px;
-            }
-
-            .amount-box {
-                background: #FFF3E0;
-                border: 1.5px solid #E0C090;
-                border-radius: 8px;
-                padding: 15px;
-                text-align: center;
-                margin-bottom: 30px;
-            }
-
-            .amount-val {
-                font-size: 28px;
-                font-weight: 800;
-                color: #C4780A;
-            }
-
-            .sign-table {
-                width: 100%;
-                border-collapse: collapse;
-                margin-top: 40px;
-            }
-
-            .sign-table td {
-                text-align: center;
-                font-size: 14px;
-                width: 50%;
-            }
-
-            .footer {
-                margin-top: 40px;
-                text-align: center;
-                font-size: 11px;
-                color: #999;
-                border-top: 1px solid #eee;
-                padding-top: 12px;
-            }
-
-            .family-ledger { width:100%; border-collapse:collapse; margin:16px 0; font-size:12px; }
-            .family-ledger caption { text-align:right; font-size:14px; font-weight:bold; padding-bottom:6px; color:#945300; }
-            .family-ledger td, .family-ledger th { padding:6px 4px; text-align:center; border:1px solid #e0c090; overflow-wrap:anywhere; }
-            .family-ledger th, .family-ledger .sum { background:#fff3e0; font-weight:bold; }
-            .family-ledger .current { background:#e8f5e9; color:#185c23; font-weight:bold; }
-            .family-ledger .negative { color:#b71c1c; }
-            .family-cards { display:flex; gap:8px; }
-            .family-cards .amount-box { flex:1; padding:10px 4px; font-size:12px; margin:0; }
-            .family-cards strong { display:block; font-size:18px; }
-            .family-cards .received { background:#e8f5e9; border-color:#81c784; color:#185c23; }
-            .family-cards .remaining { background:#ffebee; border-color:#e57373; color:#b71c1c; }
-            .family-note { font-size:12px; margin:8px 0 16px; }
-            @media print {
-                tr, .sign-table, .family-cards { break-inside:avoid; }
-                caption, thead { break-after:avoid; }
-                thead { display:table-header-group; }
-                .family-ledger, .family-cards { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-                body {
-                    background: none;
-                    margin: 0;
-                }
-
-                .receipt-wrap {
-                    border: none;
-                    box-shadow: none;
-                    padding: 20px;
-                }
-
-                .no-print {
-                    display: none;
-                }
-            }
+            .negative{color:#a22631}
+            td,.info>div{overflow-wrap:anywhere}
+            .info>div{break-inside:avoid}
+            .info .notes{grid-column:1/-1}
+            .sign,.sign div{max-width:100%}
+            tr:has(+ .sum){break-after:avoid}
         </style>
-        <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
     </head>
-
     <body>
-        <div class="no-print" style="max-width: 600px; margin: 0 auto 20px; text-align: left;">
-            <button onclick="window.print();"
-                style="padding: 10px 20px; font-weight: 700; background: #E8920A; color:#fff; border:none; border-radius:4px; cursor:pointer;">طباعة
-                السند</button>
-        </div>
-        <div class="receipt-wrap">
-            <table class="header-table">
-                <tr>
-                    <td style="padding-bottom:15px;">
-                        <?php
-                        $school_settings = get_option('olama_school_settings', []);
-                        $school_name = $school_settings['school_name_ar'] ?? 'مدارس أوتاد الإبداع';
-                        ?>
-                        <div class="logo-title"><?php echo esc_html($school_name); ?></div>
-                        <div style="font-size: 11px; color:#6B7280; margin-top:4px;">إيصال سداد رسوم دراسية</div>
-                    </td>
-                    <td style="text-align: left; padding-bottom:15px;">
-                        <div class="receipt-title"><?php echo $reversal ? 'سند عكس قبض' : 'سند قبض مالي'; ?></div>
-                        <div class="receipt-no">رقم الإيصال: <?php echo esc_html($receipt_no); ?></div>
-                        <div class="receipt-no">حالة السند: <?php echo esc_html($status_label); ?></div>
-                    </td>
-                </tr>
-            </table>
-
-            <?php if ($statement): ?>
-                <div class="family-cards">
-                    <div class="amount-box">
-                        <?php echo $statement->historical ? 'رصيد العائلة قبل الحركة' : 'صافي فواتير العائلة'; ?>
-                        <strong><?php echo number_format($statement->historical ? $statement->balance + $payment->amount : $statement->total, 2); ?> د.أ</strong>
-                    </div>
-                    <div class="amount-box received">
-                        <?php echo $reversal ? 'قيمة العكس' : 'مبلغ السند'; ?>
-                        <strong><bdi dir="ltr"><?php echo number_format($payment->amount, 2); ?></bdi> د.أ</strong>
-                    </div>
-                    <div class="amount-box remaining">
-                        <?php echo $statement->historical ? 'متبقي العائلة بعد الحركة' : 'متبقي العائلة حالياً'; ?>
-                        <strong><bdi dir="ltr"><?php echo number_format($statement->balance, 2); ?></bdi> د.أ</strong>
-                    </div>
-                </div>
-                <p class="family-note">
-                    <?php echo $statement->historical ? 'كشف جميع السنوات وقت ترحيل السند' : 'كشف جميع السنوات وقت الطباعة (لا يتوفر كشف محفوظ عند الترحيل)'; ?>
-                    <bdi dir="ltr"><?php echo esc_html($statement->as_of); ?></bdi>
-                </p>
-            <?php elseif ($invoice): ?>
-                <div style="display:flex; gap:15px; margin-bottom: 30px;">
-                    <div class="amount-box" style="flex:1; margin-bottom:0; padding:10px;">
-                        <div style="font-size:12px; font-weight:700; color:#C4780A; margin-bottom:4px;">إجمالي الفاتورة</div>
-                        <div class="amount-val" style="font-size:20px;"><?php echo esc_html(number_format((float) $invoice->total, 2)); ?> د.أ</div>
-                    </div>
-                    <div class="amount-box" style="flex:1; margin-bottom:0; padding:10px; background:#E8F5E9; border-color:#81C784;">
-                        <div style="font-size:12px; font-weight:700; color:#2E7D32; margin-bottom:4px;">المبلغ المستلم</div>
-                        <div class="amount-val" style="font-size:24px; color:#1B5E20;"><?php echo esc_html(number_format((float) $payment->amount, 2)); ?> د.أ</div>
-                    </div>
-                    <div class="amount-box" style="flex:1; margin-bottom:0; padding:10px; background:#FFEBEE; border-color:#E57373;">
-                        <div style="font-size:12px; font-weight:700; color:#C62828; margin-bottom:4px;">متبقي الفاتورة فقط</div>
-                        <div class="amount-val" style="font-size:20px; color:#B71C1C;"><?php echo esc_html(number_format((float) $invoice->balance, 2)); ?> د.أ</div>
-                    </div>
-                </div>
-            <?php else: ?>
-                <div class="amount-box">
-                    <div style="font-size:12px; font-weight:700; color:#C4780A; margin-bottom:4px;">
-                        <?php esc_html_e('المبلغ المستلم', 'olama-registration'); ?></div>
-                    <div class="amount-val"><?php echo esc_html(number_format((float) $payment->amount, 2)); ?> د.أ</div>
-                </div>
-            <?php endif; ?>
-
-            <table class="content-table">
-                <tr>
-                    <td class="label"><?php echo (strpos((string) $payment->family_uid, 'CUST-') === 0) ? '' : ($reversal ? 'ولي الأمر' : 'وصلنا من السيد/ة:'); ?></td>
-                    <td><strong><?php
-                    if (strpos($payment->family_uid, 'CUST-') === 0) {
-                        echo '';
-                    } elseif ($family) {
-                        echo esc_html($family->family_name ?: $payment->family_uid);
-                    } elseif ($ext_customer_name) {
-                        echo esc_html($ext_customer_name);
-                    } else {
-                        echo esc_html($payment->family_uid);
-                    }
-                    ?></strong></td>
-                </tr>
-                <tr>
-                    <td class="label">رقم الملف / العميل:</td>
-                    <td><strong style="color:#E8920A;"><?php echo esc_html($payment->family_uid); ?></strong></td>
-                </tr>
-                <tr>
-                    <td class="label"><?php echo $reversal ? 'عكس دفعة الفاتورة' : 'الفاتورة المرتبطة بالسند'; ?></td>
-                    <td><?php echo esc_html($selected->invoice_number ?? $invoice->invoice_number ?? '—'); ?></td>
-                </tr>
-                <?php if ($selected): ?>
-                    <tr><td class="label">المتبقي من هذه الفاتورة</td>
-                        <td><strong><?php echo number_format($selected->balance, 2); ?> د.أ</strong></td></tr>
+    <nav>معاينة السند <button onclick="window.print()">طباعة أو حفظ PDF</button></nav>
+    <main>
+        <header>
+            <svg width="52" height="52" viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="14" fill="#173451"/><path d="M9 23 Q18 21 28 28 Q38 21 47 23 V41 Q37 39 28 45 Q19 39 9 41Z M28 28V45" stroke="white" stroke-width="2" fill="none"/><path fill="#ffae35" d="M28 5L31 13L40 14L33 19L35 26L28 21L21 26L23 19L16 14L25 13Z"/></svg>
+            <div>
+                <h2><?php echo esc_html($school_name); ?></h2>
+                <?php if ($payment->family_uid): ?>
+                    رقم الملف <bdi><?php echo esc_html($payment->family_uid); ?></bdi>
                 <?php endif; ?>
-                <?php if ($invoice && !empty($invoice->agreement_id)): 
-                    $linked_agr = Olama_Reg_Agreement::get($invoice->agreement_id);
-                    if ($linked_agr):
-                ?>
-                <tr>
-                    <td class="label">رقم العقد:</td>
-                    <td><strong style="color:#E8920A;"><?php echo esc_html($linked_agr->agreement_number); ?></strong></td>
-                </tr>
-                <?php endif; endif; ?>
-                <tr>
-                    <td class="label">طريقة الدفع:</td>
-                    <td>
-                        <?php
-                        $methods = [
-                            'cash' => 'نقدي (كاش)',
-                            'bank_transfer' => 'تحويل بنكي',
-                            'cheque' => 'شيك بنكي',
-                            'online' => 'دفع إلكتروني',
-                            'reversal' => 'عكس قيد',
-                        ];
-                        echo esc_html($methods[$payment->method] ?? $payment->method);
-                        ?>
-                    </td>
-                </tr>
-                <?php if ($payment->reference): ?>
-                    <tr>
-                        <td class="label">رقم المرجع / الشيك:</td>
-                        <td><strong><?php echo esc_html($payment->reference); ?></strong></td>
-                    </tr>
-                <?php endif; ?>
-                <?php if ($method_details && $payment->method === 'cheque'): ?>
-                    <tr>
-                        <td class="label"><?php esc_html_e('حالة الشيك:', 'olama-registration'); ?></td>
-                        <td><?php echo esc_html( Olama_Reg_Status_Labels::label( $method_details->status, 'cheque' ) ); ?></td>
-                    </tr>
-                    <?php if (!empty($method_details->due_date)): ?>
-                    <tr>
-                        <td class="label"><?php esc_html_e('تاريخ الاستحقاق:', 'olama-registration'); ?></td>
-                        <td><?php echo esc_html($method_details->due_date); ?></td>
-                    </tr>
-                    <?php endif; ?>
-                <?php elseif ($method_details && $payment->method === 'bank_transfer'): ?>
-                    <tr>
-                        <td class="label"><?php esc_html_e('حالة التحويل:', 'olama-registration'); ?></td>
-                        <td><?php echo esc_html( Olama_Reg_Status_Labels::label( $method_details->status, 'bank_transfer' ) ); ?></td>
-                    </tr>
-                <?php elseif ($method_details && $payment->method === 'online'): ?>
-                    <tr>
-                        <td class="label"><?php esc_html_e('مزود الدفع:', 'olama-registration'); ?></td>
-                        <td><?php echo esc_html($method_details->provider ?: '—'); ?></td>
-                    </tr>
-                    <tr>
-                        <td class="label"><?php esc_html_e('رقم العملية:', 'olama-registration'); ?></td>
-                        <td><?php echo esc_html($method_details->transaction_id ?: '—'); ?></td>
-                    </tr>
-                <?php endif; ?>
-                <?php if ($account): ?>
-                    <tr>
-                        <td class="label"><?php esc_html_e('الحساب المالي:', 'olama-registration'); ?></td>
-                        <td><strong><?php echo esc_html($account->account_name); ?></strong></td>
-                    </tr>
-                <?php endif; ?>
-                <?php if ($cash_session): ?>
-                    <tr>
-                        <td class="label"><?php esc_html_e('جلسة الصندوق:', 'olama-registration'); ?></td>
-                        <td><strong><?php echo esc_html($cash_session->session_no); ?></strong></td>
-                    </tr>
-                <?php endif; ?>
-                <tr>
-                    <td class="label">تاريخ القبض:</td>
-                    <td><?php echo esc_html($payment->payment_date); ?></td>
-                </tr>
-                <?php if (!empty($payment->reversed_payment_id)): ?>
-                    <tr>
-                        <td class="label"><?php esc_html_e('عكس السند رقم', 'olama-registration'); ?></td>
-                        <td>#<?php echo esc_html((int) $payment->reversed_payment_id); ?></td>
-                    </tr>
-                <?php endif; ?>
-                <?php if ($payment->notes): ?>
-                    <tr>
-                        <td class="label">ملاحظات:</td>
-                        <td><?php echo esc_html($payment->notes); ?></td>
-                    </tr>
-                <?php endif; ?>
-            </table>
-
-            <?php if ($receipt_items): ?>
-                <div style="margin-bottom: 30px;">
-                    <div style="font-size:14px; font-weight:700; color:#E8920A; margin-bottom:10px;">تفاصيل الفاتورة والخدمات:
-                    </div>
-                    <table style="width:100%; border-collapse: collapse;">
-                        <thead>
-                            <tr style="background:#FFF3E0;">
-                                <th
-                                    style="padding:8px; border:1px solid #E0C090; text-align:right; font-size:13px; color:#C4780A;">
-                                    التفاصيل / الخدمة</th>
-                                <th
-                                    style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#C4780A; width:80px;">
-                                    العدد</th>
-                                <th
-                                    style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#C4780A; width:100px;">
-                                    القيمة</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($receipt_items as $item): ?>
-                                <tr>
-                                    <td style="padding:8px; border:1px solid #E0C090; font-size:13px; color:#1a1a2e;">
-                                        <?php echo esc_html($item->description); ?></td>
-                                    <td
-                                        style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#1a1a2e;">
-                                        <?php echo esc_html((int) $item->quantity); ?></td>
-                                    <td
-                                        style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#1a1a2e;">
-                                        <?php echo esc_html(number_format($item->line_total, 2)); ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                            <?php if ($receipt_discount > 0): ?>
-                                <tr>
-                                    <td colspan="2"
-                                        style="padding:8px; border:1px solid #E0C090; text-align:left; font-size:13px; color:#c62828; font-weight:700;">
-                                        الخصم الممنوح:</td>
-                                    <td
-                                        style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#c62828; font-weight:700;">
-                                        - <?php echo esc_html(number_format($receipt_discount, 2)); ?></td>
-                                </tr>
-                            <?php endif; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-
-            <?php if ($statement):
-                include __DIR__ . '/partial-receipt-statement.php';
-            elseif ($invoice):
-                $all_payments = Olama_Reg_Billing_Payment::get_invoice_payments((int)$invoice->id);
-                if (!empty($all_payments)):
-            ?>
-                <div style="margin-bottom: 30px;">
-                    <div style="font-size:14px; font-weight:700; color:#E8920A; margin-bottom:10px;">سجل الدفعات لهذه الفاتورة:</div>
-                    <table style="width:100%; border-collapse: collapse;">
-                        <thead>
-                            <tr style="background:#FFF3E0;">
-                                <th style="padding:8px; border:1px solid #E0C090; text-align:right; font-size:13px; color:#C4780A;">رقم الإيصال</th>
-                                <th style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#C4780A;">التاريخ</th>
-                                <th style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#C4780A;">طريقة الدفع</th>
-                                <th style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#C4780A;">المبلغ المستلم</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($all_payments as $p): 
-                                $methods = [
-                                    'cash' => 'نقدي (كاش)',
-                                    'bank_transfer' => 'تحويل بنكي',
-                                    'cheque' => 'شيك بنكي',
-                                    'online' => 'دفع إلكتروني',
-                                    'reversal' => 'عكس قيد (سالب)',
-                                ];
-                                $method_label = $methods[$p->method] ?? $p->method;
-                                $is_current = ($p->id == $payment->id);
-                                $row_bg = $is_current ? '#E8F5E9' : '#FFFFFF';
-                            ?>
-                                <tr style="background:<?php echo $row_bg; ?>;">
-                                    <td style="padding:8px; border:1px solid #E0C090; font-size:13px; color:#1a1a2e;">
-                                        <?php echo esc_html(Olama_Reg_Billing_Payment::get_receipt_number($p)); ?> <?php if($is_current) echo '<span style="color:#2E7D32; font-size:11px; font-weight:bold;">(هذا السند)</span>'; ?>
-                                    </td>
-                                    <td style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#1a1a2e;"><?php echo esc_html($p->payment_date); ?></td>
-                                    <td style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#1a1a2e;"><?php echo esc_html($method_label); ?></td>
-                                    <td style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; font-weight:bold; color:<?php echo $p->amount < 0 ? '#C62828' : '#1B5E20'; ?>;">
-                                        <?php echo esc_html(number_format((float)$p->amount, 2)); ?>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; endif; ?>
-
-            <table class="sign-table">
-                <tr>
-                    <td>
-                        <div style="font-weight:700; color:#6B7280;">
-                            <?php esc_html_e('المستلم (أمين الصندوق)', 'olama-registration'); ?></div>
-                        <div style="margin-top:40px; font-weight:700;">
-                            <?php echo esc_html($received_by_name ?: 'المحاسب المسؤول'); ?></div>
-                    </td>
-                    <td>
-                        <div style="font-weight:700; color:#6B7280;">
-                            <?php esc_html_e('توقيع ولي الأمر', 'olama-registration'); ?></div>
-                        <div
-                            style="margin-top:40px; border-bottom:1px dashed #ccc; width:150px; margin-right:auto; margin-left:auto;">
-                        </div>
-                    </td>
-                </tr>
-            </table>
-
-            <div class="footer">
-                <?php echo esc_html($school_name); ?> - هاتف: 060000000 | البريد الإلكتروني: info@awtad.edu
             </div>
-        </div>
+            <div style="text-align:left">
+                <h1><?php echo $reversal ? 'سند عكس قبض' : 'سند قبض مالي'; ?></h1>
+                <bdi><?php echo esc_html($receipt_no); ?></bdi> | <em><?php echo esc_html($status_label); ?></em>
+            </div>
+        </header>
+        <section class="info">
+            <?php foreach ($fields as $label => $value):
+                if (trim((string) $value) === '') continue; ?>
+                <div><span><?php echo esc_html($label); ?></span><bdi><?php echo esc_html($value); ?></bdi></div>
+            <?php endforeach; ?>
+            <?php if ($payment->notes): ?>
+                <div class="notes"><span>ملاحظات</span><?php echo esc_html($payment->notes); ?></div>
+            <?php endif; ?>
+        </section>
+        <section class="cards">
+            <?php foreach ($cards as [$label, $amount, $color]): ?>
+                <div class="<?php echo esc_attr($color); ?>"><?php echo esc_html($label); ?>
+                    <b><bdi dir="ltr"><?php echo number_format($amount, 2); ?></bdi></b>
+                </div>
+            <?php endforeach; ?>
+        </section>
+        <?php if ($statement): ?>
+            <small>
+                <?php echo $statement->historical ? 'أرصدة جميع السنوات عند الترحيل' : 'أرصدة جميع السنوات وقت الطباعة (لا يتوفر كشف محفوظ عند الترحيل)'; ?>
+                <bdi dir="ltr"><?php echo esc_html($statement->as_of); ?></bdi> · المبالغ بالدينار الأردني
+            </small>
+        <?php endif; ?>
+
+        <?php if ($receipt_items && (!$selected || count($receipt_items) > 1 || $receipt_discount > 0
+            || (float) $receipt_items[0]->quantity !== 1.0 || !$selected->description
+            || round($receipt_items[0]->line_total, 2) !== round($selected->total, 2))): ?>
+            <table>
+                <caption>تفاصيل الفاتورة والخدمات</caption>
+                <thead><tr><th>الخدمة</th><th>العدد</th><th>القيمة</th></tr></thead>
+                <tbody>
+                <?php foreach ($receipt_items as $item): ?>
+                    <tr><td><?php echo esc_html($item->description); ?></td>
+                        <td><?php echo esc_html($item->quantity); ?></td>
+                        <td><?php echo number_format($item->line_total, 2); ?></td></tr>
+                <?php endforeach; ?>
+                <?php if ($receipt_discount > 0): ?>
+                    <tr><td colspan="2">الخصم الممنوح</td><td dir="ltr"><?php echo number_format(-$receipt_discount, 2); ?></td></tr>
+                <?php endif; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+
+        <?php if ($statement):
+            include __DIR__ . '/partial-receipt-statement.php';
+        elseif ($invoice):
+            $all_payments = Olama_Reg_Billing_Payment::get_invoice_payments((int) $invoice->id); ?>
+            <table>
+                <caption>سجل دفعات الفاتورة (د.أ)</caption>
+                <thead><tr><th>السند</th><th>التاريخ</th><th>طريقة الدفع</th><th>المبلغ</th></tr></thead>
+                <tbody>
+                <?php foreach ($all_payments as $p):
+                    $current = (int) $p->id === $payment_id; ?>
+                    <tr class="<?php echo $current ? 'current' : ''; ?>">
+                        <td><?php echo esc_html(Olama_Reg_Billing_Payment::get_receipt_number($p)); ?>
+                            <?php if ($current) echo ' • هذا السند'; ?></td>
+                        <td dir="ltr"><?php echo esc_html($p->payment_date); ?></td>
+                        <td><?php echo esc_html($methods[$p->method] ?? $p->method); ?></td>
+                        <td dir="ltr" class="<?php echo $p->amount < 0 ? 'negative' : ''; ?>"><?php echo number_format($p->amount, 2); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+        <section class="sign">
+            <div>أمين الصندوق · <?php echo esc_html($received_by_name ?: 'المحاسب المسؤول'); ?><div class="line"></div></div>
+            <div>توقيع <?php echo $ext_customer_name ? 'العميل' : 'ولي الأمر'; ?><div class="line"></div></div>
+        </section>
+        <footer><?php echo esc_html($school_name); ?><bdi><?php echo esc_html($receipt_no); ?></bdi></footer>
+    </main>
     </body>
 
     </html>
