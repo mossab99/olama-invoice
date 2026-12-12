@@ -3314,99 +3314,24 @@ class Olama_Reg_Ajax
 
     private function hub_tile_statement(string $uid, string $type, int $year): array
     {
-        $student_uid = ! empty($_POST['student_uid']) ? sanitize_text_field($_POST['student_uid']) : '';
-
         $report = Olama_Reg_Billing_Reports::get_family_statement_report([
             'entity_type' => $type === 'external' ? 'external' : 'family',
-            'uid'         => $uid,
-            'year_id'     => $year,
-            'student_uid' => $student_uid,
+            'uid' => $uid,
+            'year_id' => $year,
         ]);
-
-        $rows    = array_slice($report['rows'] ?? [], -40);
-        $summary = $report['summary'] ?? [];
-        $entity  = $report['entity'] ?? ['uid' => $uid, 'name' => ''];
-
-        // Fetch students for family filtering
-        $students = [];
-        if ($type === 'family') {
-            $students = array_values(array_filter(
-                Olama_Reg_Student::get_family_students($uid),
-                static fn($student) => (bool) $student->is_active
-            ));
+        $html = Olama_Reg_Statement_View::render($report);
+        if (current_user_can('olama_manage_registration_reports') || current_user_can('manage_options')) {
+            $url = add_query_arg([
+                'page' => 'olama-registration-reports', 'report_tab' => 'family_statement',
+                'year_id' => $year, 'entity_type' => $report['entity']['type'], 'uid' => $uid,
+            ], admin_url('admin.php'));
+            $html .= '<a class="button" target="_blank" rel="noopener" href="' . esc_url($url) . '">فتح صفحة التقارير</a>';
         }
-
-        $html  = '<div class="os-hub-financial-summary os-hub-statement-summary">';
-
-        // Student Select Dropdown Filter (RTL)
-        if ($type === 'family' && !empty($students)) {
-            $html .= '<div class="os-hub-statement-filter-bar" style="margin-bottom: 15px; display: flex; align-items: center; gap: 8px; justify-content: flex-start;" dir="rtl">';
-            $html .= '<label for="os-hub-statement-student-select" style="font-weight: bold; font-size: 13px;">' . __('تصفية حسب الطالب:', 'olama-registration') . '</label>';
-            $html .= '<select id="os-hub-statement-student-select" style="padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; min-width: 180px;">';
-            $html .= '<option value="">' . __('جميع الطلاب', 'olama-registration') . '</option>';
-            foreach ($students as $stu) {
-                $html .= '<option value="' . esc_attr($stu->student_uid) . '" ' . selected($student_uid, $stu->student_uid, false) . '>' . esc_html($stu->student_name) . '</option>';
-            }
-            $html .= '</select>';
-            $html .= '</div>';
-        }
-
-        $html .= '<div class="os-hub-fin-cards">';
-        $html .= $this->hub_fin_card(__('الرصيد الافتتاحي', 'olama-registration'), (float) ($summary['opening_balance'] ?? 0), 'os-hub-badge--blue');
-        $html .= $this->hub_fin_card(__('إجمالي المدين', 'olama-registration'), (float) ($summary['total_debit'] ?? 0), 'os-hub-badge--red');
-        $html .= $this->hub_fin_card(__('إجمالي الدائن', 'olama-registration'), (float) ($summary['total_credit'] ?? 0), 'os-hub-badge--green');
-        $html .= $this->hub_fin_card(__('الرصيد الختامي', 'olama-registration'), (float) ($summary['closing_balance'] ?? 0), ((float) ($summary['closing_balance'] ?? 0) > 0 ? 'os-hub-badge--red' : 'os-hub-badge--green'));
-        $html .= '</div>';
-
-        if (!empty($entity['name'])) {
-            $html .= '<div class="os-hub-inline-note" style="margin:12px 0 16px; color:#475569;">';
-            $html .= esc_html($entity['name']) . ' <span dir="ltr">(' . esc_html($entity['uid']) . ')</span>';
-            $html .= '</div>';
-        }
-
-        $html .= '<div class="os-hub-table-wrap"><table class="widefat striped">';
-        $html .= '<thead><tr><th>' . esc_html__('التاريخ', 'olama-registration') . '</th><th>' . esc_html__('النوع', 'olama-registration') . '</th><th>' . esc_html__('المرجع', 'olama-registration') . '</th><th>' . esc_html__('البيان', 'olama-registration') . '</th><th>' . esc_html__('مدين', 'olama-registration') . '</th><th>' . esc_html__('دائن', 'olama-registration') . '</th><th>' . esc_html__('الرصيد', 'olama-registration') . '</th></tr></thead><tbody>';
-
-        if (empty($rows)) {
-            $html .= '<tr><td colspan="7" class="os-hub-empty-state">' . esc_html__('لا توجد حركات على كشف الحساب حالياً.', 'olama-registration') . '</td></tr>';
-        } else {
-            foreach ($rows as $row) {
-                $html .= '<tr>';
-                $html .= '<td>' . esc_html($row->movement_date ?: '—') . '</td>';
-                $html .= '<td>' . esc_html(Olama_Reg_Billing_Reports::format_statement_entry_type(
-                    (string) $row->entry_type,
-                    (string) ($row->entry_subtype ?? '')
-                )) . '</td>';
-                $html .= '<td><strong>' . esc_html($row->reference_no ?: '—') . '</strong></td>';
-                $html .= '<td>' . esc_html($row->details ?: '—') . '</td>';
-                $html .= '<td style="color:#c62828;" dir="ltr">' . ($row->debit_amount > 0 ? esc_html(number_format((float) $row->debit_amount, 2)) : '—') . '</td>';
-                $html .= '<td class="olama-reg-text--success" dir="ltr">' . ($row->credit_amount > 0 ? esc_html(number_format((float) $row->credit_amount, 2)) : '—') . '</td>';
-                $html .= '<td dir="ltr"><strong>' . esc_html(number_format((float) $row->running_balance, 2)) . '</strong></td>';
-                $html .= '</tr>';
-            }
-        }
-
-        $html .= '</tbody></table></div>';
-        $report_url = add_query_arg([
-            'page'        => 'olama-registration-reports',
-            'report_tab'  => 'family_statement',
-            'year_id'     => $year,
-            'entity_type' => $type === 'external' ? 'external' : 'family',
-            'uid'         => $uid,
-            'student_uid' => $student_uid,
-        ], admin_url('admin.php'));
-        $print_url = add_query_arg('action', 'print_family_statement', $report_url);
-        $html .= '<div class="os-hub-tile-footer">';
-        $html .= '<a href="' . esc_url($report_url) . '" class="button button-small"><span class="dashicons dashicons-visibility" aria-hidden="true"></span> ' . esc_html__('عرض الكشف الكامل', 'olama-registration') . '</a> ';
-        $html .= '<a href="' . esc_url($print_url) . '" target="_blank" class="button button-small"><span class="dashicons dashicons-printer" aria-hidden="true"></span> ' . esc_html__('طباعة كشف الحساب', 'olama-registration') . '</a>';
-        $html .= '</div>';
-        $html .= '</div>';
-
         return [
             'html' => $html,
             'meta' => [
-                'row_count'       => count($report['rows'] ?? []),
-                'closing_balance' => (float) ($summary['closing_balance'] ?? 0),
+                'row_count' => count($report['rows']),
+                'closing_balance' => (float) $report['summary']['closing_balance'],
             ],
         ];
     }

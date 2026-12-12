@@ -122,6 +122,7 @@ function olama_reg_init() {
     require_once OLAMA_REG_PATH . 'includes/class-reg-receipt-statement.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-billing-payment.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-billing-reports.php';
+    require_once OLAMA_REG_PATH . 'includes/class-reg-statement-view.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-receipt-repair.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-settlement.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-family-financial-summary.php';

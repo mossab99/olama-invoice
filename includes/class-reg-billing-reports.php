@@ -846,7 +846,7 @@ class Olama_Reg_Billing_Reports {
                 $entity_row = Olama_Reg_Family::get_family( $uid );
                 if ( $entity_row ) {
                     $entity['name'] = (string) $entity_row->family_name;
-                    $balance_uid    = (string) ( $entity_row->oracle_family_id ?? $entity_row->family_uid ?? $uid );
+                    $balance_uid    = (string) ( ($entity_row->core_family_uid ?? null) ?: ($entity_row->family_uid ?? $uid) );
                     $family_refs    = array_values( array_unique( array_filter( [
                         $uid,
                         (string) ( $entity_row->family_uid ?? '' ),
@@ -918,7 +918,7 @@ class Olama_Reg_Billing_Reports {
         }
 
         $invoice_sql = "SELECT
-                i.issue_date AS movement_date,
+                COALESCE(i.issue_date, DATE(i.created_at)) AS movement_date,
                 i.created_at AS created_at,
                 'invoice' AS entry_type,
                 CASE
@@ -929,7 +929,7 @@ class Olama_Reg_Billing_Reports {
                 COALESCE(i.notes, '') AS details,
                 CAST(i.total AS DECIMAL(18,2)) AS debit_amount,
                 0.00 AS credit_amount,
-                i.id AS sort_id
+                i.id AS sort_id, i.id AS invoice_id, NULL AS original_id
             FROM " . self::t( 'olama_invoices' ) . " i
             WHERE {$where_sql}{$student_where_i}";
 
@@ -942,13 +942,13 @@ class Olama_Reg_Billing_Reports {
                 COALESCE(adj.reason, adj.notes, '') AS details,
                 CASE WHEN adj.type = 'debit' THEN CAST(adj.amount AS DECIMAL(18,2)) ELSE 0.00 END AS debit_amount,
                 CASE WHEN adj.type = 'credit' THEN CAST(adj.amount AS DECIMAL(18,2)) ELSE 0.00 END AS credit_amount,
-                adj.id AS sort_id
+                adj.id AS sort_id, i.id AS invoice_id, NULL AS original_id
             FROM " . self::t( 'olama_invoice_adjustments' ) . " adj
             INNER JOIN " . self::t( 'olama_invoices' ) . " i ON i.id = adj.invoice_id
             WHERE adj.status = 'issued' AND {$where_sql}{$student_where_i}";
 
         $payment_sql = "SELECT
-                p.payment_date AS movement_date,
+                COALESCE(p.payment_date, DATE(p.created_at)) AS movement_date,
                 p.created_at AS created_at,
                 CASE
                     WHEN p.method = 'reversal' OR p.amount < 0 OR p.reversed_payment_id IS NOT NULL THEN 'payment_reversal'
@@ -968,7 +968,7 @@ class Olama_Reg_Billing_Reports {
                     WHEN p.method = 'reversal' OR p.amount < 0 OR p.reversed_payment_id IS NOT NULL THEN 0.00
                     ELSE ABS(CAST(p.amount AS DECIMAL(18,2)))
                 END AS credit_amount,
-                p.id AS sort_id
+                p.id AS sort_id, i.id AS invoice_id, p.reversed_payment_id AS original_id
             FROM " . self::t( 'olama_payments' ) . " p
             INNER JOIN " . self::t( 'olama_invoices' ) . " i ON i.id = p.invoice_id
             WHERE {$where_sql}{$student_where_p}
@@ -991,7 +991,7 @@ class Olama_Reg_Billing_Reports {
         if ( $range_conditions ) {
             $outer_sql .= ' WHERE ' . implode( ' AND ', $range_conditions );
         }
-        $outer_sql .= ' ORDER BY movement_date ASC, created_at ASC, sort_id ASC';
+        $outer_sql .= ' ORDER BY movement_date ASC, created_at ASC, sort_id ASC, entry_type ASC';
 
         $query_params = array_merge(
             array_merge( $params, $student_params_i ),
@@ -1003,6 +1003,7 @@ class Olama_Reg_Billing_Reports {
             ? ( $wpdb->get_results( $wpdb->prepare( $outer_sql, ...$query_params ) ) ?: [] )
             : ( $wpdb->get_results( $outer_sql ) ?: [] );
 
+        $statement_error = !empty($wpdb->last_error);
         $opening_balance = 0.0;
         if ( $entity_type === 'family' && $year_id > 0 && class_exists( 'Olama_Reg_Family_Financial_Summary' ) ) {
             $opening_balance = Olama_Reg_Family_Financial_Summary::get_previous_balance( $balance_uid, $year_id );
@@ -1048,6 +1049,7 @@ class Olama_Reg_Billing_Reports {
         }
 
         return [
+            'failed' => $statement_error,
             'entity'  => $entity,
             'rows'    => $rows,
             'summary' => [

@@ -60,7 +60,7 @@ $active_tab = sanitize_key( $_GET['report_tab'] ?? 'dashboard' );
 $action     = sanitize_text_field( $_GET['action'] ?? '' );
 
 $year_id = absint( $_GET['year_id'] ?? 0 );
-if ( ! $year_id && class_exists( 'Olama_School_Academic' ) ) {
+if ( ! $year_id && !(($active_tab === 'family_statement' || $action === 'print_family_statement') && isset($_GET['year_id'])) && class_exists( 'Olama_School_Academic' ) ) {
     $active_y = Olama_School_Academic::get_active_year();
     if ( $active_y ) {
         $year_id = (int) $active_y->id;
@@ -111,17 +111,23 @@ $allocation_report = Olama_Reg_Billing_Reports::get_allocation_report( [
 ] );
 $allocation_rows = $allocation_report['rows'];
 
-$statement_report = Olama_Reg_Billing_Reports::get_family_statement_report( [
+$statement_filters = [
     'entity_type' => sanitize_key( $_GET['entity_type'] ?? 'family' ),
-    'uid'         => sanitize_text_field( $_GET['uid'] ?? '' ),
-    'year_id'     => $year_id,
+    'uid' => sanitize_text_field( $_GET['uid'] ?? '' ),
+    'year_id' => $year_id,
     'student_uid' => sanitize_text_field( $_GET['student_uid'] ?? '' ),
-    'date_from'   => sanitize_text_field( $_GET['date_from'] ?? '' ),
-    'date_to'     => sanitize_text_field( $_GET['date_to'] ?? '' ),
-] );
-$statement_rows    = $statement_report['rows'];
-$statement_summary = $statement_report['summary'];
-$statement_entity  = $statement_report['entity'];
+    'date_from' => sanitize_text_field( $_GET['date_from'] ?? '' ),
+    'date_to' => sanitize_text_field( $_GET['date_to'] ?? '' ),
+];
+$statement_report = ['filters' => $statement_filters, 'entity' => ['uid'=>'', 'name'=>'']];
+if ( $statement_filters['uid'] !== '' && ($active_tab === 'family_statement' || $action === 'print_family_statement') ) {
+    // The interactive view needs the entire year to compute opening balances and matched reversals.
+    $statement_report = Olama_Reg_Billing_Reports::get_family_statement_report(
+        array_intersect_key($statement_filters, array_flip(['entity_type', 'uid', 'year_id']))
+    );
+    $statement_report['filters'] = $statement_filters;
+}
+$statement_entity = $statement_report['entity'];
 
 $family_balances_report = Olama_Reg_Billing_Reports::get_family_balances_report( [
     'year_id' => $year_id,
@@ -160,84 +166,7 @@ $build_url = static function ( array $args = [] ): string {
 };
 
 if ( $action === 'print_family_statement' ) {
-    $school_settings = get_option( 'olama_school_settings', [] );
-    $school_name     = $school_settings['school_name_ar'] ?? get_bloginfo( 'name' );
-    $entity_name     = ! empty( $statement_entity['name'] ) ? $statement_entity['name'] : $statement_entity['uid'];
-    ?>
-    <!DOCTYPE html>
-    <html lang="ar" dir="rtl">
-    <head>
-        <meta charset="UTF-8">
-        <title><?php esc_html_e( 'كشف الحساب', 'olama-registration' ); ?></title>
-        <style>
-            body { font-family:Tajawal, Arial, sans-serif; color:#172033; margin:28px; direction:rtl; }
-            .no-print { margin-bottom:16px; text-align:left; }
-            button { background:#6f42ff; color:#fff; border:0; border-radius:6px; padding:9px 18px; font-weight:700; cursor:pointer; }
-            h1 { margin:0 0 4px; font-size:24px; }
-            .meta { color:#64748b; margin-bottom:18px; line-height:1.8; }
-            .summary { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin:18px 0; }
-            .box { border:1px solid #d8dee9; background:#f8fafc; padding:10px; border-radius:6px; }
-            .box strong { display:block; font-size:17px; margin-top:4px; direction:ltr; }
-            .debit { color:#c62828; }
-            .credit { color:#17823b; }
-            table { width:100%; border-collapse:collapse; font-size:12px; }
-            th, td { border:1px solid #d8dee9; padding:8px; text-align:right; vertical-align:middle; }
-            th { background:#1A1A2E; color:#fff; }
-            .amount { direction:ltr; text-align:left; }
-            @media print {
-                .no-print { display:none; }
-                body { margin:0; }
-                @page { size:A4 landscape; margin:12mm; }
-            }
-        </style>
-    </head>
-    <body>
-        <div class="no-print"><button type="button" onclick="window.print();"><?php esc_html_e( 'طباعة كشف الحساب', 'olama-registration' ); ?></button></div>
-        <h1><?php esc_html_e( 'كشف الحساب', 'olama-registration' ); ?></h1>
-        <div class="meta">
-            <?php echo esc_html( $school_name ); ?> |
-            <?php echo esc_html( $entity_name ); ?>
-            <?php if ( ! empty( $statement_entity['uid'] ) ) : ?>
-                <span dir="ltr">(<?php echo esc_html( $statement_entity['uid'] ); ?>)</span>
-            <?php endif; ?> |
-            <?php esc_html_e( 'العام الدراسي:', 'olama-registration' ); ?> <?php echo esc_html( $year_label ); ?> |
-            <?php esc_html_e( 'تاريخ الطباعة:', 'olama-registration' ); ?> <?php echo esc_html( wp_date( 'Y-m-d H:i' ) ); ?>
-        </div>
-        <div class="summary">
-            <div class="box"><?php esc_html_e( 'الرصيد الافتتاحي', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $statement_summary['opening_balance'] ?? 0 ) ); ?></strong></div>
-            <div class="box"><?php esc_html_e( 'إجمالي المدين', 'olama-registration' ); ?><strong class="debit"><?php echo esc_html( $money( $statement_summary['total_debit'] ?? 0 ) ); ?></strong></div>
-            <div class="box"><?php esc_html_e( 'إجمالي الدائن', 'olama-registration' ); ?><strong class="credit"><?php echo esc_html( $money( $statement_summary['total_credit'] ?? 0 ) ); ?></strong></div>
-            <div class="box"><?php esc_html_e( 'الرصيد الختامي', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $statement_summary['closing_balance'] ?? 0 ) ); ?></strong></div>
-        </div>
-        <table>
-            <thead><tr>
-                <th><?php esc_html_e( 'التاريخ', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'النوع', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'المرجع', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'البيان', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'مدين', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'دائن', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'الرصيد', 'olama-registration' ); ?></th>
-            </tr></thead>
-            <tbody>
-                <?php if ( empty( $statement_rows ) ) : ?>
-                    <tr><td colspan="7"><?php esc_html_e( 'لا توجد حركات على كشف الحساب.', 'olama-registration' ); ?></td></tr>
-                <?php else : foreach ( $statement_rows as $row ) : ?>
-                    <tr>
-                        <td><?php echo esc_html( $row->movement_date ?: '—' ); ?></td>
-                        <td><?php echo esc_html( Olama_Reg_Billing_Reports::format_statement_entry_type( (string) $row->entry_type, (string) ( $row->entry_subtype ?? '' ) ) ); ?></td>
-                        <td><strong><?php echo esc_html( $row->reference_no ?: '—' ); ?></strong></td>
-                        <td><?php echo esc_html( $row->details ?: '—' ); ?></td>
-                        <td class="amount debit"><?php echo $row->debit_amount > 0 ? esc_html( $money( $row->debit_amount ) ) : '—'; ?></td>
-                        <td class="amount credit"><?php echo $row->credit_amount > 0 ? esc_html( $money( $row->credit_amount ) ) : '—'; ?></td>
-                        <td class="amount"><strong><?php echo esc_html( $money( $row->running_balance ) ); ?></strong></td>
-                    </tr>
-                <?php endforeach; endif; ?>
-            </tbody>
-        </table>
-    </body>
-    </html>
-    <?php
+    echo Olama_Reg_Statement_View::render($statement_report, true);
     exit;
 }
 
@@ -991,113 +920,17 @@ function olama_reg_statement_text( string $key ): string {
                     </select>
                 </div>
 
-                <?php
-                $show_student_dropdown = false;
-                $family_students = [];
-                if ( $statement_report['filters']['entity_type'] === 'family' && ! empty( $statement_report['filters']['uid'] ) ) {
-                    $family_students = Olama_Reg_Student::get_family_students(
-                        (string) $statement_report['filters']['uid'],
-                        $year_id
-                    );
-                    if ( ! empty( $family_students ) ) {
-                        $show_student_dropdown = true;
-                    }
-                }
-                if ( $show_student_dropdown ) :
-                ?>
-                <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'الطالب (اختياري)', 'olama-registration' ); ?></label>
-                    <select name="student_uid">
-                        <option value=""><?php esc_html_e( 'جميع الطلاب', 'olama-registration' ); ?></option>
-                        <?php foreach ( $family_students as $fs ) : ?>
-                            <option value="<?php echo esc_attr( $fs->student_uid ); ?>" <?php selected( $statement_report['filters']['student_uid'], $fs->student_uid ); ?>><?php echo esc_html( $fs->student_name ); ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <?php endif; ?>
-
-                <div class="olama-reg-field">
-                    <label><?php echo esc_html( olama_reg_statement_text( 'from_date' ) ); ?></label>
-                    <input type="date" name="date_from" value="<?php echo esc_attr( $statement_report['filters']['date_from'] ); ?>">
-                </div>
-                <div class="olama-reg-field">
-                    <label><?php echo esc_html( olama_reg_statement_text( 'to_date' ) ); ?></label>
-                    <input type="date" name="date_to" value="<?php echo esc_attr( $statement_report['filters']['date_to'] ); ?>">
-                </div>
                 <div class="olama-reg-field" style="justify-content:flex-end;">
                     <button type="submit" class="olama-reg-btn olama-reg-btn--primary">
                         <span class="dashicons dashicons-search"></span>
                         <?php echo esc_html( olama_reg_statement_text( 'show' ) ); ?>
                     </button>
                 </div>
-                <?php if ( $statement_report['filters']['uid'] !== '' ) : ?>
-                <div class="olama-reg-field" style="justify-content:flex-end;">
-                    <a
-                        class="olama-reg-btn olama-reg-btn--secondary"
-                        target="_blank"
-                        href="<?php echo $build_url( [
-                            'page'        => 'olama-registration-reports',
-                            'report_tab'  => 'family_statement',
-                            'action'      => 'print_family_statement',
-                            'entity_type' => $statement_report['filters']['entity_type'],
-                            'uid'         => $statement_report['filters']['uid'],
-                            'year_id'     => $statement_report['filters']['year_id'],
-                            'student_uid' => $statement_report['filters']['student_uid'],
-                            'date_from'   => $statement_report['filters']['date_from'],
-                            'date_to'     => $statement_report['filters']['date_to'],
-                        ] ); ?>"
-                    >
-                        <span class="dashicons dashicons-printer"></span>
-                        <?php esc_html_e( 'طباعة كشف الحساب', 'olama-registration' ); ?>
-                    </a>
-                </div>
-                <?php endif; ?>
             </form>
         </div>
 
-        <div class="olama-reg-metrics-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
-            <div class="olama-reg-metric-card olama-reg-metric-card--primary"><div class="olama-reg-metric-content"><div class="olama-reg-metric-title"><?php echo esc_html( olama_reg_statement_text( 'opening' ) ); ?></div><div class="olama-reg-metric-value"><?php echo esc_html( $money( $statement_summary['opening_balance'] ?? 0 ) ); ?></div></div></div>
-            <div class="olama-reg-metric-card olama-reg-metric-card--danger"><div class="olama-reg-metric-content"><div class="olama-reg-metric-title"><?php echo esc_html( olama_reg_statement_text( 'total_debit' ) ); ?></div><div class="olama-reg-metric-value"><?php echo esc_html( $money( $statement_summary['total_debit'] ?? 0 ) ); ?></div></div></div>
-            <div class="olama-reg-metric-card olama-reg-metric-card--success"><div class="olama-reg-metric-content"><div class="olama-reg-metric-title"><?php echo esc_html( olama_reg_statement_text( 'total_credit' ) ); ?></div><div class="olama-reg-metric-value"><?php echo esc_html( $money( $statement_summary['total_credit'] ?? 0 ) ); ?></div></div></div>
-            <div class="olama-reg-metric-card olama-reg-metric-card--warning"><div class="olama-reg-metric-content"><div class="olama-reg-metric-title"><?php echo esc_html( olama_reg_statement_text( 'closing' ) ); ?></div><div class="olama-reg-metric-value"><?php echo esc_html( $money( $statement_summary['closing_balance'] ?? 0 ) ); ?></div></div></div>
-        </div>
+        <?php echo Olama_Reg_Statement_View::render($statement_report); ?>
 
-        <div class="olama-reg-section">
-            <h3 class="olama-reg-section-title">
-                <span class="dashicons dashicons-media-spreadsheet"></span>
-                <?php echo esc_html( ! empty( $statement_entity['name'] ) ? $statement_entity['name'] . ' - ' . olama_reg_statement_text( 'tab' ) : olama_reg_statement_text( 'tab' ) ); ?>
-            </h3>
-            <div class="olama-reg-table-wrap">
-                <table class="olama-reg-fin-table">
-                    <thead>
-                        <tr>
-                            <th><?php echo esc_html( olama_reg_statement_text( 'date' ) ); ?></th>
-                            <th><?php echo esc_html( olama_reg_statement_text( 'type' ) ); ?></th>
-                            <th><?php echo esc_html( olama_reg_statement_text( 'reference' ) ); ?></th>
-                            <th><?php echo esc_html( olama_reg_statement_text( 'details' ) ); ?></th>
-                            <th><?php echo esc_html( olama_reg_statement_text( 'debit' ) ); ?></th>
-                            <th><?php echo esc_html( olama_reg_statement_text( 'credit' ) ); ?></th>
-                            <th><?php echo esc_html( olama_reg_statement_text( 'balance' ) ); ?></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if ( empty( $statement_rows ) ) : ?>
-                            <tr><td colspan="7" class="olama-reg-empty-state"><?php echo esc_html( olama_reg_statement_text( 'empty' ) ); ?></td></tr>
-                        <?php else : foreach ( $statement_rows as $row ) : ?>
-                            <tr>
-                                <td><?php echo esc_html( $row->movement_date ?: 'â€”' ); ?></td>
-                                <td><?php echo esc_html( olama_reg_render_statement_type_label( $row->entry_type, (string) ( $row->entry_subtype ?? '' ) ) ); ?></td>
-                                <td><strong><?php echo esc_html( $row->reference_no ?: 'â€”' ); ?></strong></td>
-                                <td><?php echo esc_html( $row->details ?: 'â€”' ); ?></td>
-                                <td style="color:#c62828;" dir="ltr"><?php echo $row->debit_amount > 0 ? esc_html( $money( $row->debit_amount ) ) : 'â€”'; ?></td>
-                                <td class="olama-reg-text--success" dir="ltr"><?php echo $row->credit_amount > 0 ? esc_html( $money( $row->credit_amount ) ) : 'â€”'; ?></td>
-                                <td dir="ltr"><strong><?php echo esc_html( $money( $row->running_balance ) ); ?></strong></td>
-                            </tr>
-                        <?php endforeach; endif; ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
     <?php elseif ( $active_tab === 'receipts' ) : ?>
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">

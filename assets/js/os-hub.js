@@ -2141,19 +2141,6 @@
             TileManager.open('history', $btn, $panel, extraData);
         });
 
-        // Handle student selection change in statement tile
-        $(document).on('change', '#os-hub-statement-student-select', function () {
-            var studentUid = $(this).val();
-            var $panel = $('#os-hub-tile-panel-statement');
-            var $btn = $('#os-hub-tile-btn-statement');
-            
-            var extraData = {
-                student_uid: studentUid
-            };
-            
-            TileManager.open('statement', $btn, $panel, extraData);
-        });
-
         // Phase 6: Preload customer/family if passed in URL
         if (HUB_DATA.preloadCustomer) {
             state.currentType = HUB_DATA.preloadCustomer.type;
