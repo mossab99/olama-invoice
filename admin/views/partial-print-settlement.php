@@ -369,6 +369,20 @@ $school_name = $school_settings['school_name_ar'] ?? 'مدارس أوتاد ال
         </span>
     </div>
 
+    <?php
+    $saved_balance = $receipt->family_balance ?? null;
+    $balance = $saved_balance ?? Olama_Reg_Receipt_Statement::for_settlement(
+        (string) (!empty($receipt->family_uid) ? $receipt->family_uid : $receipt->family_id)
+    )?->balance;
+    if ($balance !== null): ?>
+        <div style="text-align:center; margin:16px 0; break-inside:avoid">
+            <strong>رصيد فواتير العائلة لجميع السنوات
+                <?php echo $saved_balance !== null ? 'عند إصدار التسوية' : 'وقت الطباعة ' . esc_html(current_time('mysql')); ?>
+                <bdi dir="ltr"><?php echo number_format($balance, 2); ?></bdi> د.أ
+            </strong>
+            <div>تُسجّل التسوية بشكل مستقل ولا تُخصم تلقائياً من رصيد الفواتير.</div>
+        </div>
+    <?php endif; ?>
     <!-- Details Grid List -->
     <div class="info-list">
         <div class="info-row">

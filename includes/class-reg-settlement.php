@@ -59,6 +59,12 @@ class Olama_Reg_Settlement {
             '%s', '%s', '%s', '%s', '%f', '%f', '%f', '%s', '%s', '%s', '%d', '%d'
         ];
 
+        $statement = Olama_Reg_Receipt_Statement::for_settlement( $family_id );
+        if ( $statement ) {
+            $insert_data['family_balance'] = $statement->balance;
+            $format[] = '%f';
+        }
+
         $inserted = $wpdb->insert( $table, $insert_data, $format );
 
         if ( ! $inserted ) {

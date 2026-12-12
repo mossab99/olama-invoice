@@ -20,6 +20,12 @@ if ($action === 'print_receipt' && $payment_id) {
     $payment = $receipt['payment'];
     $invoice = $receipt['invoice'];
     $family = $receipt['family'];
+    $statement = $invoice && !empty($payment->family_uid) && $invoice->family_uid === $payment->family_uid
+        ? Olama_Reg_Receipt_Statement::for_payment($payment) : null;
+    $selected = $statement->invoices->{$payment->invoice_id} ?? null;
+    $receipt_items = $statement->items ?? $invoice->items ?? [];
+    $receipt_discount = $selected->discount ?? $invoice->discount ?? 0;
+    $reversal = (float) $payment->amount < 0;
     $account = $receipt['account'] ?? null;
     $cash_session = $receipt['cash_session'] ?? null;
     $method_details = $receipt['method_details'] ?? null;
@@ -146,7 +152,23 @@ if ($action === 'print_receipt' && $payment_id) {
                 padding-top: 12px;
             }
 
+            .family-ledger { width:100%; border-collapse:collapse; margin:16px 0; font-size:12px; }
+            .family-ledger caption { text-align:right; font-size:14px; font-weight:bold; padding-bottom:6px; color:#945300; }
+            .family-ledger td, .family-ledger th { padding:6px 4px; text-align:center; border:1px solid #e0c090; overflow-wrap:anywhere; }
+            .family-ledger th, .family-ledger .sum { background:#fff3e0; font-weight:bold; }
+            .family-ledger .current { background:#e8f5e9; color:#185c23; font-weight:bold; }
+            .family-ledger .negative { color:#b71c1c; }
+            .family-cards { display:flex; gap:8px; }
+            .family-cards .amount-box { flex:1; padding:10px 4px; font-size:12px; margin:0; }
+            .family-cards strong { display:block; font-size:18px; }
+            .family-cards .received { background:#e8f5e9; border-color:#81c784; color:#185c23; }
+            .family-cards .remaining { background:#ffebee; border-color:#e57373; color:#b71c1c; }
+            .family-note { font-size:12px; margin:8px 0 16px; }
             @media print {
+                tr, .sign-table, .family-cards { break-inside:avoid; }
+                caption, thead { break-after:avoid; }
+                thead { display:table-header-group; }
+                .family-ledger, .family-cards { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
                 body {
                     background: none;
                     margin: 0;
@@ -184,14 +206,33 @@ if ($action === 'print_receipt' && $payment_id) {
                         <div style="font-size: 11px; color:#6B7280; margin-top:4px;">إيصال سداد رسوم دراسية</div>
                     </td>
                     <td style="text-align: left; padding-bottom:15px;">
-                        <div class="receipt-title">سند قبض مالي</div>
+                        <div class="receipt-title"><?php echo $reversal ? 'سند عكس قبض' : 'سند قبض مالي'; ?></div>
                         <div class="receipt-no">رقم الإيصال: <?php echo esc_html($receipt_no); ?></div>
                         <div class="receipt-no">حالة السند: <?php echo esc_html($status_label); ?></div>
                     </td>
                 </tr>
             </table>
 
-            <?php if ($invoice): ?>
+            <?php if ($statement): ?>
+                <div class="family-cards">
+                    <div class="amount-box">
+                        <?php echo $statement->historical ? 'رصيد العائلة قبل الحركة' : 'صافي فواتير العائلة'; ?>
+                        <strong><?php echo number_format($statement->historical ? $statement->balance + $payment->amount : $statement->total, 2); ?> د.أ</strong>
+                    </div>
+                    <div class="amount-box received">
+                        <?php echo $reversal ? 'قيمة العكس' : 'مبلغ السند'; ?>
+                        <strong><bdi dir="ltr"><?php echo number_format($payment->amount, 2); ?></bdi> د.أ</strong>
+                    </div>
+                    <div class="amount-box remaining">
+                        <?php echo $statement->historical ? 'متبقي العائلة بعد الحركة' : 'متبقي العائلة حالياً'; ?>
+                        <strong><bdi dir="ltr"><?php echo number_format($statement->balance, 2); ?></bdi> د.أ</strong>
+                    </div>
+                </div>
+                <p class="family-note">
+                    <?php echo $statement->historical ? 'كشف جميع السنوات وقت ترحيل السند' : 'كشف جميع السنوات وقت الطباعة (لا يتوفر كشف محفوظ عند الترحيل)'; ?>
+                    <bdi dir="ltr"><?php echo esc_html($statement->as_of); ?></bdi>
+                </p>
+            <?php elseif ($invoice): ?>
                 <div style="display:flex; gap:15px; margin-bottom: 30px;">
                     <div class="amount-box" style="flex:1; margin-bottom:0; padding:10px;">
                         <div style="font-size:12px; font-weight:700; color:#C4780A; margin-bottom:4px;">إجمالي الفاتورة</div>
@@ -202,7 +243,7 @@ if ($action === 'print_receipt' && $payment_id) {
                         <div class="amount-val" style="font-size:24px; color:#1B5E20;"><?php echo esc_html(number_format((float) $payment->amount, 2)); ?> د.أ</div>
                     </div>
                     <div class="amount-box" style="flex:1; margin-bottom:0; padding:10px; background:#FFEBEE; border-color:#E57373;">
-                        <div style="font-size:12px; font-weight:700; color:#C62828; margin-bottom:4px;">الرصيد المتبقي</div>
+                        <div style="font-size:12px; font-weight:700; color:#C62828; margin-bottom:4px;">متبقي الفاتورة فقط</div>
                         <div class="amount-val" style="font-size:20px; color:#B71C1C;"><?php echo esc_html(number_format((float) $invoice->balance, 2)); ?> د.أ</div>
                     </div>
                 </div>
@@ -216,12 +257,12 @@ if ($action === 'print_receipt' && $payment_id) {
 
             <table class="content-table">
                 <tr>
-                    <td class="label"><?php echo (strpos($payment->family_uid, 'CUST-') === 0) ? '' : 'وصلنا من السيد/ة:'; ?></td>
+                    <td class="label"><?php echo (strpos((string) $payment->family_uid, 'CUST-') === 0) ? '' : ($reversal ? 'ولي الأمر' : 'وصلنا من السيد/ة:'); ?></td>
                     <td><strong><?php
                     if (strpos($payment->family_uid, 'CUST-') === 0) {
                         echo '';
                     } elseif ($family) {
-                        echo esc_html(trim($family->father_first_name . ' ' . $family->father_family_name));
+                        echo esc_html($family->family_name ?: $payment->family_uid);
                     } elseif ($ext_customer_name) {
                         echo esc_html($ext_customer_name);
                     } else {
@@ -234,9 +275,13 @@ if ($action === 'print_receipt' && $payment_id) {
                     <td><strong style="color:#E8920A;"><?php echo esc_html($payment->family_uid); ?></strong></td>
                 </tr>
                 <tr>
-                    <td class="label">وذلك دفعة عن فاتورة:</td>
-                    <td><?php echo esc_html($invoice ? $invoice->invoice_number : '—'); ?></td>
+                    <td class="label"><?php echo $reversal ? 'عكس دفعة الفاتورة' : 'الفاتورة المرتبطة بالسند'; ?></td>
+                    <td><?php echo esc_html($selected->invoice_number ?? $invoice->invoice_number ?? '—'); ?></td>
                 </tr>
+                <?php if ($selected): ?>
+                    <tr><td class="label">المتبقي من هذه الفاتورة</td>
+                        <td><strong><?php echo number_format($selected->balance, 2); ?> د.أ</strong></td></tr>
+                <?php endif; ?>
                 <?php if ($invoice && !empty($invoice->agreement_id)): 
                     $linked_agr = Olama_Reg_Agreement::get($invoice->agreement_id);
                     if ($linked_agr):
@@ -255,6 +300,7 @@ if ($action === 'print_receipt' && $payment_id) {
                             'bank_transfer' => 'تحويل بنكي',
                             'cheque' => 'شيك بنكي',
                             'online' => 'دفع إلكتروني',
+                            'reversal' => 'عكس قيد',
                         ];
                         echo esc_html($methods[$payment->method] ?? $payment->method);
                         ?>
@@ -310,7 +356,7 @@ if ($action === 'print_receipt' && $payment_id) {
                 </tr>
                 <?php if (!empty($payment->reversed_payment_id)): ?>
                     <tr>
-                        <td class="label"><?php esc_html_e('Reversal of:', 'olama-registration'); ?></td>
+                        <td class="label"><?php esc_html_e('عكس السند رقم', 'olama-registration'); ?></td>
                         <td>#<?php echo esc_html((int) $payment->reversed_payment_id); ?></td>
                     </tr>
                 <?php endif; ?>
@@ -322,7 +368,7 @@ if ($action === 'print_receipt' && $payment_id) {
                 <?php endif; ?>
             </table>
 
-            <?php if ($invoice && !empty($invoice->items)): ?>
+            <?php if ($receipt_items): ?>
                 <div style="margin-bottom: 30px;">
                     <div style="font-size:14px; font-weight:700; color:#E8920A; margin-bottom:10px;">تفاصيل الفاتورة والخدمات:
                     </div>
@@ -341,7 +387,7 @@ if ($action === 'print_receipt' && $payment_id) {
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($invoice->items as $item): ?>
+                            <?php foreach ($receipt_items as $item): ?>
                                 <tr>
                                     <td style="padding:8px; border:1px solid #E0C090; font-size:13px; color:#1a1a2e;">
                                         <?php echo esc_html($item->description); ?></td>
@@ -353,14 +399,14 @@ if ($action === 'print_receipt' && $payment_id) {
                                         <?php echo esc_html(number_format($item->line_total, 2)); ?></td>
                                 </tr>
                             <?php endforeach; ?>
-                            <?php if (isset($invoice->discount) && $invoice->discount > 0): ?>
+                            <?php if ($receipt_discount > 0): ?>
                                 <tr>
                                     <td colspan="2"
                                         style="padding:8px; border:1px solid #E0C090; text-align:left; font-size:13px; color:#c62828; font-weight:700;">
                                         الخصم الممنوح:</td>
                                     <td
                                         style="padding:8px; border:1px solid #E0C090; text-align:center; font-size:13px; color:#c62828; font-weight:700;">
-                                        - <?php echo esc_html(number_format($invoice->discount, 2)); ?></td>
+                                        - <?php echo esc_html(number_format($receipt_discount, 2)); ?></td>
                                 </tr>
                             <?php endif; ?>
                         </tbody>
@@ -368,7 +414,9 @@ if ($action === 'print_receipt' && $payment_id) {
                 </div>
             <?php endif; ?>
 
-            <?php if ($invoice): 
+            <?php if ($statement):
+                include __DIR__ . '/partial-receipt-statement.php';
+            elseif ($invoice):
                 $all_payments = Olama_Reg_Billing_Payment::get_invoice_payments((int)$invoice->id);
                 if (!empty($all_payments)):
             ?>

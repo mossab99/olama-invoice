@@ -91,6 +91,10 @@ class Olama_Reg_Payment_Method_Details {
         Olama_Reg_Billing_Payment::allocate_to_installments( $payment_id );
         Olama_Reg_Billing_Invoice::recalculate_totals( (int) $payment->invoice_id );
 
+        if ( ! Olama_Reg_Receipt_Statement::capture( $payment_id, (string) $payment->family_uid ) ) {
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'statement_error', 'تعذر حفظ كشف العائلة. لم يتم ترحيل السند.' );
+        }
         $movement = Olama_Reg_Cash_Bank_Movement::record_receipt_movement( $payment_id );
         if ( is_wp_error( $movement ) ) {
             $wpdb->query( 'ROLLBACK' );

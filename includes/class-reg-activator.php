@@ -81,6 +81,7 @@ class Olama_Reg_Activator {
             'olama_cheques',
             'olama_payments',
             'olama_invoices',
+            'olama_receipt_statements',
             'olama_settlement_receipts',
             'olama_billing_audit',
             'olama_cash_bank_movements',
@@ -728,6 +729,11 @@ class Olama_Reg_Activator {
         dbDelta( $sql_items );
         dbDelta( $sql_installments );
         dbDelta( $sql_payments );
+        dbDelta( "CREATE TABLE {$wpdb->prefix}olama_receipt_statements (
+            payment_id bigint(20) UNSIGNED NOT NULL,
+            statement_json longtext NOT NULL,
+            PRIMARY KEY  (payment_id)
+        ) {$charset};" );
         dbDelta( $sql_audit );
     }
 
@@ -787,6 +793,7 @@ class Olama_Reg_Activator {
             family_id varchar(50) NOT NULL,
             student_id varchar(50) DEFAULT NULL,
             payment_category varchar(100) NOT NULL,
+            family_balance decimal(15,2) DEFAULT NULL,
             original_amount decimal(10,2) NOT NULL DEFAULT 0.00,
             settled_amount decimal(10,2) NOT NULL DEFAULT 0.00,
             remaining_balance decimal(10,2) NOT NULL DEFAULT 0.00,
