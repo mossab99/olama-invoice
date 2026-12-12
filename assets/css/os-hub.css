@@ -1677,9 +1677,9 @@ tr.os-hub-row--reversal td {
 
 /* Specific item highlights using vertical border indicators */
 .os-hub-family-card__item:nth-child(5) { border-color: #3582c4; } /* total fees */
-.os-hub-family-card__item:nth-child(6) { border-color: #d63638; } /* invoiced */
-.os-hub-family-card__item:nth-child(7) { border-color: #00a32a; } /* paid */
-.os-hub-family-card__item:nth-child(8) { border-color: #c82333; } /* balance */
+.os-hub-family-card__item:nth-child(10) { border-color: #3582c4; } /* invoiced */
+.os-hub-family-card__item:nth-child(11) { border-color: #00a32a; } /* paid */
+.os-hub-family-card__item:nth-child(12) { border-color: #c82333; } /* balance */
 
 /* Responsive breakpoints */
 @media (max-width: 1024px) {
@@ -1705,3 +1705,12 @@ tr.os-hub-row--reversal td {
         padding-right: 8px;
     }
 }
+
+.os-hub-breakdown { margin-top: 20px; border-top: 1px solid #e2e8f0; }
+.os-hub-breakdown h4 { margin: 14px 0 10px; color: var(--os-hub-accent-family); }
+.os-hub-breakdown .os-hub-table-wrap { overflow-x: auto; }
+.os-hub-breakdown .widefat :is(th, td) { white-space: nowrap; font-size: 12px; text-align: center; }
+.os-hub-breakdown .widefat th:first-child { text-align: start; }
+.os-hub-breakdown .widefat .total_paid { color: #137545; }
+.os-hub-breakdown .widefat .remaining { color: #b42335; font-weight: 700; }
+.os-hub-breakdown .widefat tbody tr:last-child > * { background: #edf5ff; font-weight: 700; border-top: 1px solid #c7d9ee; }

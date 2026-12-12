@@ -908,6 +908,7 @@ class Olama_Reg_Ajax
                 if (!empty($selected_fees)) {
                     foreach ($selected_fees as $f) {
                         $items[] = [
+                            'student_uid' => $student->student_uid ?? $s_uid,
                             'description' => sprintf('%s - %s', $f->label ?: $f->fee_category, $s_name),
                             'quantity' => 1,
                             'unit_price' => (float)$f->amount,
@@ -918,6 +919,7 @@ class Olama_Reg_Ajax
                         $t_desc = is_object($t) ? $t->description : $t['description'];
                         $t_amt = is_object($t) ? $t->amount : $t['amount'];
                         $items[] = [
+                            'student_uid' => $student->student_uid ?? $s_uid,
                             'description' => sprintf('%s - %s', $t_desc, $s_name),
                             'quantity' => 1,
                             'unit_price' => (float)$t_amt,
@@ -925,6 +927,7 @@ class Olama_Reg_Ajax
                     }
                 } else {
                     $items[] = [
+                        'student_uid' => $student->student_uid ?? $s_uid,
                         'description' => sprintf('%s - %s', $service_type, $s_name),
                         'quantity' => 1,
                         'unit_price' => $amount,
@@ -2245,7 +2248,10 @@ class Olama_Reg_Ajax
             // Financial summary (show badge count if current balance > 0)
             $family_card_data = null;
             if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) ) {
-                $summary = Olama_Reg_Family_Financial_Summary::get_family_summary( $uid, $year );
+                $summary = Olama_Reg_Family_Financial_Summary::hub_summary( $uid, $year, false );
+                if ($summary->incomplete) {
+                    wp_send_json_error(['message' => 'تعذّر تحميل جميع بيانات الفواتير. يرجى إعادة المحاولة.']);
+                }
                 $financial = $summary->current_balance > 0.009 ? 1 : 0;
 
                 // Fetch Linked Student Names
@@ -2258,8 +2264,12 @@ class Olama_Reg_Ajax
                 // Build family financial card payload
                 $family_card_data = [
                     'family_uid'      => (string) $core_family->oracle_family_id,
-                    'total_fees'      => (float) $summary->total_fees,
-                    'total_billed'    => (float) $summary->gross_invoiced,
+                    'total_fees'      => $summary->sources['contracts']['gross'],
+                    'discounts'       => $summary->sources['contracts']['discount'],
+                    'contracts'       => $summary->sources['contracts']['total_invoiced'],
+                    'extras'          => $summary->sources['extras']['total_invoiced'],
+                    'previous'        => (float) $summary->previous_balance,
+                    'total_billed'    => (float) $summary->net_billed,
                     'total_paid'      => (float) $summary->total_paid,
                     'total_balance'   => (float) $summary->current_balance,
                     'students'        => $students_str ? $students_str : __( 'لا يوجد طلاب مسجلين', 'olama-registration' )
@@ -2374,7 +2384,8 @@ class Olama_Reg_Ajax
             ],
             // Also return mini financial summary for identity header
             'financial_mini' => ($type === 'family')
-                ? $this->hub_financial_mini($uid, $year)
+                ? (isset($family_card_data) ? array_intersect_key($family_card_data, array_flip(['total_billed','total_paid','total_balance']))
+                    : $this->hub_financial_mini($uid, $year))
                 : null,
             'family_financial_card' => ($type === 'family')
                 ? $family_card_data
@@ -2390,7 +2401,7 @@ class Olama_Reg_Ajax
         if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) ) {
             $summary = Olama_Reg_Family_Financial_Summary::get_family_summary( $family_uid, $year );
             return [
-                'total_billed'  => (float) $summary->gross_invoiced,
+                'total_billed'  => (float) $summary->gross_invoiced + (float) $summary->net_adjustments,
                 'total_paid'    => (float) $summary->total_paid,
                 'total_balance' => (float) $summary->current_balance,
             ];
@@ -3165,9 +3176,12 @@ class Olama_Reg_Ajax
         } else {
             // Family: year-scoped using summary service
             if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) ) {
-                $summary = Olama_Reg_Family_Financial_Summary::get_family_summary( $uid, $year );
+                $summary = Olama_Reg_Family_Financial_Summary::hub_summary( $uid, $year );
+                if ($summary->incomplete) {
+                    wp_send_json_error(['message' => 'تعذّر تحميل جميع بيانات الفواتير. يرجى إعادة المحاولة.']);
+                }
 
-                $billed  = (float) $summary->gross_invoiced;
+                $billed  = (float) $summary->net_billed;
                 $paid    = (float) $summary->total_paid;
                 $balance = (float) $summary->current_balance;
 
@@ -3176,8 +3190,8 @@ class Olama_Reg_Ajax
                 $unallocated = (float) $summary->unallocated_payments;
                 $settlements = (float) $summary->total_settlements;
                 $adjustments = (float) $summary->net_adjustments;
-                $total_fees = (float) $summary->total_fees;
-                $discounts = (float) $summary->total_discounts;
+                $total_fees = $summary->sources['contracts']['gross'];
+                $discounts = array_sum(array_column($summary->sources, 'discount'));
             } else {
                 $args = [$uid];
                 $yc   = '';
@@ -3207,19 +3221,22 @@ class Olama_Reg_Ajax
         $html  = '<div class="os-hub-financial-summary">';
 
         // Stat cards
-        $html .= '<div class="os-hub-fin-cards">';
-        $html .= $this->hub_fin_card(__('إجمالي المفوتر', 'olama-registration'), $billed, 'os-hub-badge--blue');
+        $html .= '<div class="os-hub-fin-cards" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))">';
+        $html .= $this->hub_fin_card(__('صافي المفوتر', 'olama-registration'), $billed, 'os-hub-badge--blue');
         $html .= $this->hub_fin_card(__('إجمالي المدفوع', 'olama-registration'), $paid,    'os-hub-badge--green');
         $html .= $this->hub_fin_card(__('الرصيد المستحق', 'olama-registration'), $balance, $balance > 0 ? 'os-hub-badge--red' : 'os-hub-badge--green');
+        if ($type === 'family' && isset($overdue)) {
+            $html .= $this->hub_fin_card('المتأخرات', $overdue, $overdue > 0 ? 'os-hub-badge--red' : 'os-hub-badge--gray');
+        }
         $html .= '</div>';
 
         if ($type === 'family' && class_exists( 'Olama_Reg_Family_Financial_Summary' )) {
             $html .= '<div class="os-hub-fin-subgrid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 15px; border-top: 1px solid #eee; padding-top: 15px;">';
             $html .= $this->hub_fin_card_small(__('المستحق حالياً', 'olama-registration'), $due_now, $due_now > 0 ? 'os-hub-badge--red' : 'os-hub-badge--gray');
-            $html .= $this->hub_fin_card_small(__('المتأخرات', 'olama-registration'), $overdue, $overdue > 0 ? 'os-hub-badge--red' : 'os-hub-badge--gray');
+            $html .= $this->hub_fin_card_small('رصيد سابق', (float) $summary->previous_balance, 'os-hub-badge--blue');
             $html .= $this->hub_fin_card_small(__('مدفوعات غير مخصصة', 'olama-registration'), $unallocated, $unallocated > 0 ? 'os-hub-badge--blue' : 'os-hub-badge--gray');
-            $html .= $this->hub_fin_card_small(__('إجمالي الرسوم', 'olama-registration'), $total_fees, 'os-hub-badge--blue');
-            $html .= $this->hub_fin_card_small(__('إجمالي الخصومات', 'olama-registration'), $discounts, $discounts > 0 ? 'os-hub-badge--green' : 'os-hub-badge--gray');
+            $html .= $this->hub_fin_card_small(__('رسوم العقود المفوترة', 'olama-registration'), $total_fees, 'os-hub-badge--blue');
+            $html .= $this->hub_fin_card_small(__('خصومات الفواتير', 'olama-registration'), $discounts, $discounts > 0 ? 'os-hub-badge--green' : 'os-hub-badge--gray');
             $html .= $this->hub_fin_card_small(__('صافي الإشعارات', 'olama-registration'), $adjustments, $adjustments >= 0 ? 'os-hub-badge--blue' : 'os-hub-badge--red');
             $html .= '</div>';
 
@@ -3235,46 +3252,19 @@ class Olama_Reg_Ajax
         if ($billed > 0) {
             $html .= '<div class="os-hub-progress-wrap">';
             $html .= '<div class="os-hub-progress-label">';
-            $html .= '<span>' . __('نسبة السداد', 'olama-registration') . '</span>';
+            $html .= '<span>' . __('نسبة السداد', 'olama-registration') . ' · ' . number_format($paid, 2) . ' من ' . number_format($billed, 2) . ' د.أ' . '</span>';
             $html .= '<span dir="ltr">' . $paid_pct . '%</span>';
             $html .= '</div>';
             $html .= '<div class="os-hub-progress">';
-            $html .= '<div class="os-hub-progress__bar" style="width:' . $paid_pct . '%;"></div>';
+            $html .= '<div class="os-hub-progress__bar" style="width:' . max(0, min(100, $paid_pct)) . '%;"></div>';
             $html .= '</div>';
             $html .= '</div>';
         }
 
         if ($type === 'family' && class_exists( 'Olama_Reg_Family_Financial_Summary' )) {
-            $student_breakdown = Olama_Reg_Family_Financial_Summary::get_student_breakdown($uid, $year);
-            if (!empty($student_breakdown)) {
-                $html .= '<div class="os-hub-student-breakdown" style="margin-top: 20px; border-top: 1px solid #eee; padding-top: 15px;">';
-                $html .= '<h4 style="margin: 0 0 12px; font-size: 14px; color: var(--os-hub-accent-family);">' . __('التحليل المالي على مستوى الطلاب', 'olama-registration') . '</h4>';
-                $html .= '<div class="os-hub-table-wrap" style="overflow-x: auto;">';
-                $html .= '<table class="widefat striped" style="width: 100%; border-collapse: collapse; font-size: 12px;">';
-                $html .= '<thead><tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0;">';
-                $html .= '<th style="padding: 8px; font-weight: bold; text-align: right;">' . __('الطالب', 'olama-registration') . '</th>';
-                $html .= '<th style="padding: 8px; font-weight: bold; text-align: center;">' . __('العقود', 'olama-registration') . '</th>';
-                $html .= '<th style="padding: 8px; font-weight: bold; text-align: left;">' . __('إجمالي الرسوم', 'olama-registration') . '</th>';
-                $html .= '<th style="padding: 8px; font-weight: bold; text-align: left;">' . __('المفوتر', 'olama-registration') . '</th>';
-                $html .= '<th style="padding: 8px; font-weight: bold; text-align: left;">' . __('المدفوع', 'olama-registration') . '</th>';
-                $html .= '<th style="padding: 8px; font-weight: bold; text-align: left;">' . __('المتبقي', 'olama-registration') . '</th>';
-                $html .= '<th style="padding: 8px; font-weight: bold; text-align: left;">' . __('المتأخر', 'olama-registration') . '</th>';
-                $html .= '</tr></thead><tbody>';
-                foreach ($student_breakdown as $sb) {
-                    $html .= '<tr style="border-bottom: 1px solid #edf2f7;">';
-                    $html .= '<td style="padding: 8px; font-weight: bold;">' . esc_html($sb->student_name) . '</td>';
-                    $html .= '<td style="padding: 8px; text-align: center;">' . (int)$sb->agreement_count . '</td>';
-                    $html .= '<td style="padding: 8px; text-align: left;" dir="ltr">' . number_format($sb->total_fees, 2) . ' د.أ</td>';
-                    $html .= '<td style="padding: 8px; text-align: left;" dir="ltr">' . number_format($sb->total_invoiced, 2) . ' د.أ</td>';
-                    $html .= '<td style="padding: 8px; text-align: left; color: #10b981;" dir="ltr">' . number_format($sb->total_paid, 2) . ' د.أ</td>';
-                    $html .= '<td style="padding: 8px; text-align: left; font-weight: bold; color: ' . ($sb->remaining > 0.009 ? '#ef4444' : '#10b981') . ';" dir="ltr">' . number_format($sb->remaining, 2) . ' د.أ</td>';
-                    $html .= '<td style="padding: 8px; text-align: left; color: ' . ($sb->overdue > 0.009 ? '#ef4444' : '#6b7280') . ';" dir="ltr">' . number_format($sb->overdue, 2) . ' د.أ</td>';
-                    $html .= '</tr>';
-                }
-                $html .= '</tbody></table>';
-                $html .= '</div>';
-                $html .= '</div>';
-            }
+            ob_start();
+            include OLAMA_REG_PATH . 'admin/views/dashboard/partial-financial-breakdown.php';
+            $html .= ob_get_clean();
         }
 
         // Footer CTA: New Invoice

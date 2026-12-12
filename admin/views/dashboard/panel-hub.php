@@ -124,12 +124,22 @@ $tiles = [
                     </div>
                     <!-- 5. إجمالي الرسوم -->
                     <div class="os-hub-family-card__item">
-                        <span class="os-hub-family-card__label"><?php _e( 'إجمالي الرسوم (Total Fees):', 'olama-registration' ); ?></span>
+                        <span class="os-hub-family-card__label"><?php _e( 'رسوم العقود المفوترة', 'olama-registration' ); ?></span>
                         <strong class="os-hub-family-card__value os-hub-ltr" id="os-fc-total-fees">—</strong>
                     </div>
-                    <!-- 6. إجمالي المفوتر -->
+                    <?php foreach ([
+                        'discounts' => 'خصومات العقود',
+                        'contracts' => 'صافي فواتير العقود',
+                        'extras' => 'صافي الفواتير الإضافية',
+                        'previous' => 'رصيد سابق',
+                    ] as $metric_key => $metric_title): ?>
+                        <div class="os-hub-family-card__item">
+                            <span class="os-hub-family-card__label"><?php echo esc_html($metric_title); ?></span>
+                            <strong class="os-hub-family-card__value os-hub-ltr" id="os-fc-<?php echo esc_attr($metric_key); ?>">—</strong>
+                        </div>
+                    <?php endforeach; ?>
                     <div class="os-hub-family-card__item">
-                        <span class="os-hub-family-card__label"><?php _e( 'إجمالي المفوتر (Invoiced):', 'olama-registration' ); ?></span>
+                        <span class="os-hub-family-card__label"><?php _e( 'صافي المفوتر', 'olama-registration' ); ?></span>
                         <strong class="os-hub-family-card__value os-hub-ltr" id="os-fc-gross-invoiced">—</strong>
                     </div>
                     <!-- 7. إجمالي المدفوع -->

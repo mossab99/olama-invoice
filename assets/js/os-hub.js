@@ -914,6 +914,9 @@
             
             $('#os-fc-family-uid').text(card.family_uid);
             $('#os-fc-students').text(card.students).attr('title', card.students);
+            ['discounts', 'contracts', 'extras', 'previous'].forEach(function (key) {
+                $('#os-fc-' + key).text(fmt(card[key]));
+            });
             $('#os-fc-total-fees').text(fmt(card.total_fees));
             $('#os-fc-gross-invoiced').text(fmt(card.total_billed));
             $('#os-fc-total-paid').text(fmt(card.total_paid));

@@ -80,171 +80,165 @@ class Olama_Reg_Family_Financial_Summary {
      * @return object[]
      */
     public static function get_student_breakdown( string $family_uid, int $academic_year_id = 0 ): array {
+        return self::hub_summary( $family_uid, $academic_year_id )->students;
+    }
+
+    /** Live invoice totals for the card and drill-down. Never add contract fees to billed amounts. */
+    public static function hub_summary( string $reference, int $year, bool $details = true ): object {
         global $wpdb;
-
-        // 1. Get all students associated with the family
-        $students = $wpdb->get_results( $wpdb->prepare(
-            "SELECT DISTINCT ap.student_uid, s.student_name
-             FROM {$wpdb->prefix}olama_agreement_participants ap
-             LEFT JOIN " . olama_core()->read_models()->table( 'students' ) . " s
-                ON s.student_uid = ap.student_uid
-                OR (
-                    s.oracle_student_id = COALESCE(NULLIF(ap.oracle_student_id, ''), ap.student_uid)
-                    AND (
-                        s.family_uid = ap.family_uid
-                        OR s.oracle_family_id = COALESCE(NULLIF(ap.oracle_family_id, ''), ap.family_uid)
-                    )
-                )
-             WHERE ap.family_uid = %s AND ap.participant_type = 'student' AND ap.student_uid IS NOT NULL AND ap.student_uid != ''",
-            $family_uid
-        ) ) ?: [];
-
-        $targets = [];
-        foreach ( $students as $student ) {
-            $targets[] = (object) [
-                'uid'  => $student->student_uid,
-                'name' => $student->student_name ?: $student->student_uid,
-            ];
-        }
-        // Add unassigned target to capture fees/payments not mapped to any specific child
-        $targets[] = (object) [
-            'uid'  => '',
-            'name' => __( 'رسوم غير مخصصة لطلاب', 'olama-registration' ),
-        ];
-
-        $breakdown = [];
-
-        foreach ( $targets as $target ) {
-            $student_uid = $target->uid;
-
-            if ( $student_uid !== '' ) {
-                $where_child = $wpdb->prepare( "af.child_id = %s", $student_uid );
-                $where_alloc_child = $wpdb->prepare( "pa.student_uid = %s", $student_uid );
-            } else {
-                $where_child = "(af.child_id IS NULL OR af.child_id = '')";
-                $where_alloc_child = "(pa.student_uid IS NULL OR pa.student_uid = '')";
+        $summary = clone self::get_family_summary( $reference, $year );
+        $uid = $summary->family_uid;
+        $summary->incomplete = false;
+        $scope = $wpdb->prepare(
+            "i.family_uid = %s AND i.status NOT IN ('draft','cancelled') AND (%d = 0 OR i.academic_year_id = %d)",
+            $uid, $year, $year
+        );
+        // Aggregate each ledger independently to avoid multiplying payments by item count.
+        $invoices = $wpdb->get_results(
+            "SELECT i.id, i.student_uid, i.agreement_id, i.total, i.discount,
+                (SELECT SUM(CASE WHEN a.type='credit' THEN -a.amount WHEN a.type='debit' THEN a.amount ELSE 0 END)
+                 FROM {$wpdb->prefix}olama_invoice_adjustments a WHERE a.invoice_id=i.id AND a.status='issued') adjustment,
+                (SELECT SUM(p.amount) FROM {$wpdb->prefix}olama_payments p WHERE p.invoice_id=i.id
+                 AND p.family_uid=i.family_uid AND (p.status IS NULL OR p.status IN ('','posted','reversed'))) paid,
+                (SELECT SUM(t.amount_due-t.amount_paid) FROM {$wpdb->prefix}olama_invoice_installments t
+                 WHERE t.invoice_id=i.id AND t.status!='paid' AND t.due_date < CURDATE()) overdue,
+                (SELECT SUM(t.amount_due-t.amount_paid) FROM {$wpdb->prefix}olama_invoice_installments t
+                 WHERE t.invoice_id=i.id AND t.status!='paid' AND t.due_date <= CURDATE()) due_now
+             FROM {$wpdb->prefix}olama_invoices i WHERE {$scope} ORDER BY i.id"
+        );
+        if ( !empty($wpdb->last_error) ) $summary->incomplete = true;
+        $fees = $wpdb->get_results(
+            "SELECT f.invoice_id, f.student_uid, f.child_id, f.net_amount, f.discount
+             FROM {$wpdb->prefix}olama_agreement_fees f JOIN {$wpdb->prefix}olama_invoices i ON i.id=f.invoice_id
+             WHERE {$scope} AND COALESCE(f.status,'') NOT IN ('cancelled','cancelled_by_adjustment') ORDER BY f.id"
+        );
+        if ( !empty($wpdb->last_error) ) $summary->incomplete = true;
+        $items = $wpdb->get_results(
+            "SELECT d.invoice_id, d.student_uid, d.line_total, d.agreement_fee_id,
+                    f.student_uid fee_student, f.child_id, f.discount fee_discount
+             FROM {$wpdb->prefix}olama_invoice_items d JOIN {$wpdb->prefix}olama_invoices i ON i.id=d.invoice_id
+             LEFT JOIN {$wpdb->prefix}olama_agreement_fees f ON f.id=d.agreement_fee_id
+             WHERE {$scope} ORDER BY d.id"
+        );
+        if ( !empty($wpdb->last_error) ) $summary->incomplete = true;
+        $names = $aliases = $allocated = [];
+        if ( $details ) {
+            foreach ( Olama_Reg_Core_Gateway::students_for_family( $uid ) as $student ) {
+                $names[$student->student_uid] = $student->display_name;
+                if ( !empty( $student->oracle_student_id ) ) {
+                    $aliases[$student->oracle_student_id] = $student->student_uid;
+                }
             }
-
-            // Count agreements for this student
-            $agreement_count = 0;
-            if ( $student_uid !== '' ) {
-                $agreement_count = (int) $wpdb->get_var( $wpdb->prepare(
-                    "SELECT COUNT(DISTINCT ap.agreement_id)
-                     FROM {$wpdb->prefix}olama_agreement_participants ap
-                     INNER JOIN {$wpdb->prefix}olama_agreements a ON a.id = ap.agreement_id
-                     WHERE ap.student_uid = %s AND a.status != 'cancelled' AND (%d = 0 OR a.academic_year_id = %d)",
-                    $student_uid,
-                    $academic_year_id,
-                    $academic_year_id
-                ) );
-            }
-
-            // Sum fees specifically assigned to this student / unassigned
-            $total_fees = (float) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(af.net_amount), 0)
-                 FROM {$wpdb->prefix}olama_agreement_fees af
-                 INNER JOIN {$wpdb->prefix}olama_agreements a ON a.id = af.agreement_id
-                 WHERE {$where_child} AND a.payer_id = %s AND a.status != 'cancelled'
-                   AND COALESCE(af.status, '') NOT IN ('cancelled', 'cancelled_by_adjustment')
-                   AND (%d = 0 OR a.academic_year_id = %d)",
-                $family_uid,
-                $academic_year_id,
-                $academic_year_id
-            ) );
-
-            // Sum invoiced amount (sum of individual net fee lines that have active invoices)
-            $total_invoiced = (float) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(af.net_amount), 0)
-                 FROM {$wpdb->prefix}olama_agreement_fees af
-                 INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = af.invoice_id
-                 INNER JOIN {$wpdb->prefix}olama_agreements a ON a.id = af.agreement_id
-                 WHERE {$where_child} AND a.payer_id = %s
-                   AND COALESCE(af.status, '') NOT IN ('cancelled', 'cancelled_by_adjustment')
-                   AND i.status NOT IN ('draft', 'cancelled')
-                   AND (%d = 0 OR i.academic_year_id = %d)",
-                $family_uid,
-                $academic_year_id,
-                $academic_year_id
-            ) );
-
-            // Sum paid amount from payment allocations
-            $total_paid = (float) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(pa.amount), 0)
+            $allocations = $wpdb->get_results(
+                "SELECT i.id, pa.student_uid, SUM(pa.amount) amount
                  FROM {$wpdb->prefix}olama_payment_allocations pa
-                 INNER JOIN {$wpdb->prefix}olama_payments p ON p.id = pa.payment_id
-                 INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = pa.invoice_id
-                 WHERE {$where_alloc_child}
-                   AND p.family_uid = %s
-                   AND pa.type IN ('normal', 'reversal')
-                   AND (p.status IS NULL OR p.status = '' OR p.status IN ('posted', 'reversed'))
-                   AND i.status != 'cancelled'
-                   AND (%d = 0 OR i.academic_year_id = %d)",
-                $family_uid,
-                $academic_year_id,
-                $academic_year_id
-            ) );
-
-            // Sum overdue amount proportionally based on student's invoice ratio
-            $overdue = 0.0;
-            $family_invoices = $wpdb->get_results( $wpdb->prepare(
-                "SELECT i.id, i.total,
-                    (SELECT COALESCE(SUM(ia.amount), 0) FROM {$wpdb->prefix}olama_invoice_adjustments ia WHERE ia.invoice_id = i.id AND ia.status = 'issued' AND ia.type = 'debit') AS debit_total,
-                    (SELECT COALESCE(SUM(ia.amount), 0) FROM {$wpdb->prefix}olama_invoice_adjustments ia WHERE ia.invoice_id = i.id AND ia.status = 'issued' AND ia.type = 'credit') AS credit_total,
-                    (SELECT COALESCE(SUM(inst.amount_due - inst.amount_paid), 0) FROM {$wpdb->prefix}olama_invoice_installments inst WHERE inst.invoice_id = i.id AND inst.due_date < CURDATE() AND inst.status != 'paid') AS invoice_overdue
-                 FROM {$wpdb->prefix}olama_invoices i
-                 WHERE i.family_uid = %s AND i.status NOT IN ('draft', 'cancelled')
-                   AND (%d = 0 OR i.academic_year_id = %d)",
-                $family_uid,
-                $academic_year_id,
-                $academic_year_id
-            ) );
-
-            foreach ( $family_invoices as $inv ) {
-                $invoice_overdue = (float) $inv->invoice_overdue;
-                if ( $invoice_overdue <= 0.0 ) {
-                    continue;
-                }
-
-                $effective_total = (float) $inv->total + (float) $inv->debit_total - (float) $inv->credit_total;
-                if ( $effective_total <= 0.0 ) {
-                    continue;
-                }
-
-                // Sum invoiced fees for this target on this invoice
-                $target_inv_fees = (float) $wpdb->get_var( $wpdb->prepare(
-                    "SELECT COALESCE(SUM(af.net_amount), 0)
-                     FROM {$wpdb->prefix}olama_agreement_fees af
-                     WHERE af.invoice_id = %d
-                       AND COALESCE(af.status, '') NOT IN ('cancelled', 'cancelled_by_adjustment')
-                       AND {$where_child}",
-                    $inv->id
-                ) );
-
-                $ratio = $target_inv_fees / $effective_total;
-                $overdue += $ratio * $invoice_overdue;
+                 JOIN {$wpdb->prefix}olama_invoices i ON i.id=pa.invoice_id
+                 JOIN {$wpdb->prefix}olama_payments p ON p.id=pa.payment_id AND p.invoice_id=i.id
+                 WHERE {$scope} AND p.family_uid=i.family_uid AND pa.type IN ('normal','reversal')
+                   AND (p.status IS NULL OR p.status IN ('','posted','reversed'))
+                 GROUP BY i.id, pa.student_uid"
+            );
+            if ( !empty($wpdb->last_error) ) $summary->incomplete = true;
+            foreach ( $allocations as $line ) {
+                $key = $aliases[$line->student_uid] ?? (string) $line->student_uid;
+                $allocated[$line->id][$key] = ($allocated[$line->id][$key] ?? 0) + (float) $line->amount;
             }
-            $overdue = round( $overdue, 3 );
-
-            $remaining = round( max( 0.0, $total_invoiced - $total_paid ), 3 );
-
-            // Only add unassigned row if there are actual financial values
-            if ( $student_uid === '' && $total_fees <= 0.0 && $total_invoiced <= 0.0 && $total_paid <= 0.0 && $overdue <= 0.0 ) {
-                continue;
-            }
-
-            $breakdown[] = (object) [
-                'student_uid'     => $student_uid ?: 'unassigned',
-                'student_name'    => $target->name,
-                'agreement_count' => $agreement_count,
-                'total_fees'      => $total_fees,
-                'total_invoiced'  => $total_invoiced,
-                'total_paid'      => $total_paid,
-                'remaining'       => $remaining,
-                'overdue'         => $overdue,
-            ];
         }
+        $fee_lines = $item_lines = [];
+        foreach ( $fees as $line ) $fee_lines[$line->invoice_id][] = $line;
+        foreach ( $items as $line ) $item_lines[$line->invoice_id][] = $line;
 
-        return $breakdown;
+        $empty = ['gross'=>0, 'discount'=>0, 'adjustment'=>0, 'total_invoiced'=>0, 'total_paid'=>0, 'remaining'=>0, 'overdue'=>0];
+        $sources = ['contracts'=>$empty, 'extras'=>$empty];
+        $students = [];
+        $due = 0;
+        foreach ( $invoices as $i ) {
+            $linked = $fee_lines[$i->id] ?? [];
+            $lines = $item_lines[$i->id] ?? [];
+            $contract = $i->agreement_id || $linked || array_filter(array_column($lines, 'agreement_fee_id'));
+            $source = $contract ? 'contracts' : 'extras';
+            // Older contract invoices have student identities only on their fee rows.
+            if ( $linked && !array_filter(array_column($lines, 'student_uid'))
+                && !array_filter(array_column($lines, 'agreement_fee_id')) ) {
+                $lines = $linked;
+            }
+            $weights = [];
+            foreach ( $lines as $line ) {
+                $id = ($line->student_uid ?: ($line->fee_student ?? null)) ?: (($line->child_id ?? null) ?: $i->student_uid);
+                $key = $aliases[$id] ?? (string) $id;
+                $weights[$key] = ($weights[$key] ?? 0) + max(0, (float) ($line->line_total ?? $line->net_amount));
+            }
+            if ( !array_sum($weights) ) $weights = [ (string) $i->student_uid => 1 ];
+            $discount = (float) $i->discount;
+            // Generated agreement items are already net of the fee discount.
+            if ( $contract && !$discount ) {
+                $discount = $linked ? array_sum(array_column($linked,'discount')) : array_sum(array_column($lines,'fee_discount'));
+            }
+            $net = round($i->total + (float) $i->adjustment, 2);
+            $paid = (float) $i->paid;
+            $remaining = round($net - $paid, 2);
+            $late = min(max(0, $remaining), max(0, (float) $i->overdue));
+            $due += min(max(0, $remaining), max(0, (float) $i->due_now));
+            $row = &$sources[$source];
+            $row['gross'] += $i->total + $discount;
+            $row['discount'] += $discount;
+            $row['adjustment'] += (float) $i->adjustment;
+            $row['total_invoiced'] += $net;
+            $row['total_paid'] += $paid;
+            $row['remaining'] += $remaining;
+            $row['overdue'] += $late;
+            unset($row);
+            if ( !$details ) continue;
+
+            $shares = self::split_amount($net, $weights);
+            if ( count($shares) === 1 ) {
+                $payments = [array_key_first($shares) => $paid];
+            } else {
+                $payments = array_intersect_key($allocated[$i->id] ?? [], $shares);
+                $unassigned = round($paid - array_sum($payments), 2);
+                if ( $unassigned ) $payments[''] = ($payments[''] ?? 0) + $unassigned;
+            }
+            $open = [];
+            foreach ( $shares as $key => $value ) $open[$key] = max(0, $value - ($payments[$key] ?? 0));
+            $arrears = self::split_amount($late, $open);
+            foreach ( $shares + $payments as $key => $_ ) {
+                $students[$key] ??= (object) [
+                    'student_uid' => $key ?: 'unassigned',
+                    'student_name' => $key === '' ? 'خدمات ومدفوعات عامة للعائلة' : ($names[$key] ?? $key),
+                    'contracts'=>0, 'extras'=>0, 'total_invoiced'=>0, 'total_paid'=>0, 'remaining'=>0, 'overdue'=>0,
+                ];
+                $student = $students[$key];
+                $student->$source += $shares[$key] ?? 0;
+                $student->total_invoiced += $shares[$key] ?? 0;
+                $student->total_paid += $payments[$key] ?? 0;
+                $student->remaining = round($student->total_invoiced - $student->total_paid, 2);
+                $student->overdue += $arrears[$key] ?? 0;
+            }
+        }
+        $summary->sources = $sources;
+        $summary->students = array_values($students);
+        $summary->net_billed = array_sum(array_column($sources,'total_invoiced'));
+        $summary->total_paid = array_sum(array_column($sources,'total_paid'));
+        $summary->net_adjustments = array_sum(array_column($sources,'adjustment'));
+        $summary->snapshot_balance = (float) $summary->current_balance;
+        $summary->current_balance = round($summary->net_billed - $summary->total_paid + $summary->previous_balance, 2);
+        $summary->overdue = array_sum(array_column($sources,'overdue')) + max(0, $summary->previous_balance);
+        $summary->due_now = $due + max(0, $summary->previous_balance);
+        return $summary;
+    }
+
+    /** Cumulative rounding keeps the sum exact, even for a one-cent discount. */
+    private static function split_amount( float $amount, array $weights ): array {
+        $total = array_sum($weights);
+        $result = [];
+        $running = $assigned = 0;
+        foreach ( $weights as $key => $weight ) {
+            $running += $weight;
+            $target = $total ? round($amount * $running / $total, 2) : 0;
+            $result[$key] = round($target - $assigned, 2);
+            $assigned = $target;
+        }
+        return $result;
     }
 
     /**
@@ -376,9 +370,9 @@ class Olama_Reg_Family_Financial_Summary {
                     WHERE type = 'normal'
                     GROUP BY payment_id
                 ) alloc ON alloc.payment_id = p.id
-                WHERE p.family_uid = %s
+                WHERE p.family_uid = %s AND i.family_uid = p.family_uid
                   AND (p.status IS NULL OR p.status = '' OR p.status IN ('posted', 'reversed'))
-                  AND i.status != 'cancelled'
+                  AND i.status NOT IN ('draft','cancelled')
                   AND (%d = 0 OR i.academic_year_id = %d)
             ) AS subquery WHERE unallocated > 0",
             $family_uid,
@@ -437,9 +431,9 @@ class Olama_Reg_Family_Financial_Summary {
         $total_paid = (float) $wpdb->get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(p.amount), 0) FROM {$wpdb->prefix}olama_payments p
              INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = p.invoice_id
-             WHERE p.family_uid = %s
+             WHERE p.family_uid = %s AND i.family_uid = p.family_uid
                AND (p.status IS NULL OR p.status = '' OR p.status IN ('posted', 'reversed'))
-               AND i.status != 'cancelled'
+               AND i.status NOT IN ('draft','cancelled')
                AND (%d = 0 OR i.academic_year_id = %d)",
             $family_uid,
             $academic_year_id,
@@ -475,7 +469,7 @@ class Olama_Reg_Family_Financial_Summary {
              INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = ia.invoice_id
              WHERE i.family_uid = %s
                AND ia.status = 'issued'
-               AND i.status != 'cancelled'
+               AND i.status NOT IN ('draft','cancelled')
                AND (%d = 0 OR i.academic_year_id = %d)",
             $family_uid,
             $academic_year_id,
@@ -641,9 +635,9 @@ class Olama_Reg_Family_Financial_Summary {
             $total_paid = (float) $wpdb->get_var( $wpdb->prepare(
                 "SELECT COALESCE(SUM(p.amount), 0) FROM {$wpdb->prefix}olama_payments p
                  INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = p.invoice_id
-                 WHERE p.family_uid = %s
+                 WHERE p.family_uid = %s AND i.family_uid = p.family_uid
                    AND (p.status IS NULL OR p.status = '' OR p.status IN ('posted', 'reversed'))
-                   AND i.status != 'cancelled'
+                   AND i.status NOT IN ('draft','cancelled')
                    AND i.academic_year_id = %d",
                 $family_uid,
                 $prior_year_id
@@ -658,7 +652,7 @@ class Olama_Reg_Family_Financial_Summary {
                  INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = ia.invoice_id
                  WHERE i.family_uid = %s
                    AND ia.status = 'issued'
-                   AND i.status != 'cancelled'
+                   AND i.status NOT IN ('draft','cancelled')
                    AND i.academic_year_id = %d",
                 $family_uid,
                 $prior_year_id
