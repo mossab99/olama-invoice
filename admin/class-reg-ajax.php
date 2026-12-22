@@ -566,6 +566,9 @@ class Olama_Reg_Ajax
     public function ajax_create_invoice(): void
     {
         $this->guard();
+        if (!empty($_POST['linked_agreement_id']) || !empty($_POST['agreement_id'])) {
+            wp_send_json_error(['message' => __('يتم إنشاء فاتورة العقد من خلال إكمال العقد فقط.', 'olama-registration')]);
+        }
         $result = Olama_Reg_Billing_Invoice::create($_POST);
 
         if (is_wp_error($result)) {
@@ -1528,57 +1531,18 @@ class Olama_Reg_Ajax
             }
         } else {
             $data['agreement_id'] = $agreement_id;
-            $new_id = Olama_Reg_Agreement_Fees::add($agreement_id, $data, $is_fee_amendment);
+            $new_id = $is_fee_amendment
+                ? Olama_Reg_Agreement_Amendment::add_fee_and_post($agreement_id, $data, sanitize_text_field($_POST['amendment_reason']))
+                : Olama_Reg_Agreement_Fees::add($agreement_id, $data);
+            if (is_wp_error($new_id)) {
+                wp_send_json_error(['message' => $new_id->get_error_message()]);
+            }
             if ($new_id) {
                 if (!$is_fee_amendment) {
                     Olama_Reg_Agreement_Invoice::generate_default_due_schedule($agreement_id);
                 }
-
-                // If this is a fee amendment, create and auto-post an amendment
-                if ($is_fee_amendment && class_exists('Olama_Reg_Agreement_Amendment')) {
-                    $amendment_reason = sanitize_text_field($_POST['amendment_reason'] ?? '');
-                    $amendment_type = sanitize_key($_POST['amendment_type'] ?? 'add_fee');
-                    $agreement = Olama_Reg_Agreement::get($agreement_id);
-                    $fee_net = round((float) $data['amount'] - (float) $data['discount'], 3);
-                    $old_total = $agreement ? round((float) $agreement->total_amount - $fee_net, 3) : 0;
-                    $new_total = $agreement ? round((float) $agreement->total_amount, 3) : 0;
-                    $diff = $fee_net;
-
-                    $amendment_payload = [
-                        'amendment_type' => $amendment_type,
-                        'effective_date' => current_time('Y-m-d'),
-                        'reason' => $amendment_reason,
-                        'old_total' => $old_total,
-                        'new_total' => $new_total,
-                    ];
-                    $amendment_id = Olama_Reg_Agreement_Amendment::create($agreement_id, $amendment_payload);
-                    if (!is_wp_error($amendment_id)) {
-                        // Add the fee as a line in the amendment
-                        $invoice_id = class_exists('Olama_Reg_Agreement_Policy') ? Olama_Reg_Agreement_Policy::get_linked_invoice_id($agreement_id) : 0;
-                        Olama_Reg_Agreement_Amendment::add_line($amendment_id, $agreement_id, $invoice_id, [
-                            'line_type' => 'add_fee',
-                            'related_fee_id' => $new_id,
-                            'description' => $data['label'] ?: __('بند رسوم جديد', 'olama-registration'),
-                            'old_amount' => 0,
-                            'new_amount' => $diff,
-                            'difference_amount' => $diff,
-                            'after_state' => [
-                                'fee_id' => $new_id,
-                                'fee_category' => $data['fee_category'],
-                                'label' => $data['label'],
-                                'amount' => $data['amount'],
-                                'discount' => $data['discount'],
-                            ],
-                        ]);
-                        // Auto-approve
-                        Olama_Reg_Agreement_Amendment::approve($amendment_id);
-                        // Auto-post
-                        Olama_Reg_Agreement_Amendment::post($amendment_id);
-                    }
-                }
-
                 wp_send_json_success([
-                    'message'  => __('تمت إضافة الرسم وترحيل التعديل.', 'olama-registration'),
+                    'message'  => $is_fee_amendment ? __('تمت إضافة الرسم وترحيل التعديل.', 'olama-registration') : __('تمت إضافة الرسم.', 'olama-registration'),
                     'id'       => $new_id,
                     'total'    => Olama_Reg_Agreement::get($agreement_id)->total_amount,
                     'schedule' => Olama_Reg_Agreement_Invoice::get_due_schedule($agreement_id),
@@ -4061,6 +4025,22 @@ class Olama_Reg_Ajax
         }
 
         global $wpdb;
+        // TRUNCATE commits immediately. Reject unsafe combinations before any writes.
+        $transactions = ! empty( $_POST['reset_transactions'] );
+        $agreements = ! empty( $_POST['reset_agreements'] );
+        if ( $transactions !== $agreements ) {
+            $linked = $wpdb->get_var(
+                "SELECT EXISTS(SELECT 1 FROM {$wpdb->prefix}olama_invoices WHERE agreement_id > 0)
+                     OR EXISTS(SELECT 1 FROM {$wpdb->prefix}olama_agreement_fees WHERE invoice_id > 0)
+                     OR EXISTS(SELECT 1 FROM {$wpdb->prefix}olama_invoice_installments WHERE agreement_id > 0)"
+            );
+            if ( null === $linked || $wpdb->last_error ) {
+                wp_send_json_error( [ 'message' => __( 'تعذر التحقق من ارتباط العقود بالفواتير. لم يتم مسح أي بيانات.', 'olama-registration' ) ] );
+            }
+            if ( $linked ) {
+                wp_send_json_error( [ 'message' => __( 'توجد فواتير أو أقساط مرتبطة بالعقود. يلزم تحديد العقود والمعاملات المالية معاً. لم يتم مسح أي بيانات.', 'olama-registration' ) ] );
+            }
+        }
         $cleared = [];
         $reset_errors = [];
         $tables_to_verify = [];

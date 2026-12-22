@@ -88,8 +88,11 @@ class Olama_Reg_Payment_Method_Details {
         }
 
         self::mark_detail_status( $payment, 'confirmed' );
-        Olama_Reg_Billing_Payment::allocate_to_installments( $payment_id );
-        Olama_Reg_Billing_Invoice::recalculate_totals( (int) $payment->invoice_id );
+        if ( ! Olama_Reg_Billing_Payment::allocate_to_installments( $payment_id )
+            || ! Olama_Reg_Billing_Invoice::recalculate_totals( (int) $payment->invoice_id ) ) {
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'allocation_failed', __( 'تعذر توزيع الدفعة وتحديث الفاتورة.', 'olama-registration' ) );
+        }
 
         if ( ! Olama_Reg_Receipt_Statement::capture( $payment_id, (string) $payment->family_uid ) ) {
             $wpdb->query( 'ROLLBACK' );
@@ -101,7 +104,10 @@ class Olama_Reg_Payment_Method_Details {
             return $movement;
         }
 
-        $wpdb->query( 'COMMIT' );
+        if ( false === $wpdb->query( 'COMMIT' ) ) {
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'commit_failed', __( 'تعذر تأكيد حفظ السند. تحقق من سجل السندات قبل إعادة المحاولة.', 'olama-registration' ) );
+        }
         self::log_audit( 'payment', $payment_id, 'payment_confirmed', $payment, self::get_payment( $payment_id ) );
 
         if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) && ! empty( $locked_invoice->family_uid ) ) {

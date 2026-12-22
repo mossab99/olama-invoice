@@ -111,14 +111,29 @@ class Olama_Reg_Cash_Session {
             return new \WP_Error( 'actual_count_required', __( 'Enter the physical cash counted before closing the session.', 'olama-registration' ) );
         }
 
-        $totals = self::calculate_totals( $session_id );
         $actual = round( (float) $actual_raw, 2 );
         if ( $actual < 0 ) {
             return new \WP_Error( 'invalid_actual_balance', __( 'Actual closing balance cannot be negative.', 'olama-registration' ) );
         }
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+            return new \WP_Error( 'db_error', $wpdb->last_error );
+        }
+        if ( ! $wpdb->get_var( $wpdb->prepare(
+            "SELECT id FROM " . self::t( 'olama_cash_sessions' ) . " WHERE id = %d AND status = 'open' FOR UPDATE",
+            $session_id
+        ) ) ) {
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'session_not_open', __( 'Only open cash sessions can be closed.', 'olama-registration' ) );
+        }
+        $totals = self::calculate_totals( $session_id );
+        if ( $wpdb->last_error ) {
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'session_totals_failed', __( 'تعذر حساب رصيد الصندوق.', 'olama-registration' ) );
+        }
         $difference = round( $actual - $totals['expected'], 2 );
         $notes = sanitize_textarea_field( $notes );
         if ( abs( $difference ) >= 0.01 && $notes === '' ) {
+            $wpdb->query( 'ROLLBACK' );
             return new \WP_Error( 'closing_variance_notes_required', __( 'Explain the cash shortage or excess before closing the session.', 'olama-registration' ) );
         }
 
@@ -138,8 +153,10 @@ class Olama_Reg_Cash_Session {
             [ 'id' => $session_id ]
         );
 
-        if ( $updated === false ) {
-            return new \WP_Error( 'db_error', $wpdb->last_error );
+        if ( ! $updated || false === $wpdb->query( 'COMMIT' ) ) {
+            $error = $wpdb->last_error;
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'db_error', $error );
         }
 
         self::log_audit( 'cash_session', $session_id, 'cash_session_closed', $session, self::get( $session_id ) );

@@ -30,7 +30,7 @@ class Olama_Reg_Agreement_Policy {
         }
 
         $agreement = class_exists( 'Olama_Reg_Agreement' ) ? Olama_Reg_Agreement::get( $agreement_id ) : null;
-        if ( ! $agreement ) {
+        if ( ! $agreement || empty( $agreement->agreement_number ) ) {
             return null;
         }
 
@@ -48,6 +48,7 @@ class Olama_Reg_Agreement_Policy {
             $invoice = $wpdb->get_row( $wpdb->prepare(
                 "SELECT * FROM " . self::t( 'olama_invoices' ) . "
                  WHERE status != 'cancelled'
+                   AND (agreement_id IS NULL OR agreement_id = 0)
                    AND notes LIKE %s
                    AND (
                         ext_customer_id = %d
@@ -64,6 +65,7 @@ class Olama_Reg_Agreement_Policy {
             $invoice = $wpdb->get_row( $wpdb->prepare(
                 "SELECT * FROM " . self::t( 'olama_invoices' ) . "
                  WHERE status != 'cancelled'
+                   AND (agreement_id IS NULL OR agreement_id = 0)
                    AND notes LIKE %s
                    AND family_uid = %s
                  ORDER BY id ASC
@@ -151,7 +153,7 @@ class Olama_Reg_Agreement_Policy {
         $count = (int) $wpdb->get_var( $wpdb->prepare(
             "SELECT COUNT(*)
              FROM " . self::t( 'olama_payment_allocations' ) . " pa
-             INNER JOIN " . self::t( 'olama_invoice_installments' ) . " ii ON ii.id = pa.installment_id
+             LEFT JOIN " . self::t( 'olama_invoice_installments' ) . " ii ON ii.id = pa.installment_id
              WHERE pa.invoice_id = %d OR ii.agreement_id = %d",
             $invoice_id,
             $agreement_id
@@ -296,7 +298,8 @@ class Olama_Reg_Agreement_Policy {
 
     public static function can_cancel_agreement( int $agreement_id ): true|\WP_Error {
         if (
-            self::has_payments( $agreement_id )
+            self::has_paid_installments( $agreement_id )
+            || self::has_payments( $agreement_id )
             || self::has_payment_allocations( $agreement_id )
             || self::has_active_adjustments( $agreement_id )
             || self::has_closed_cash_session( $agreement_id )

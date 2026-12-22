@@ -504,19 +504,17 @@ class Olama_Reg_Agreement {
             return new WP_Error( 'not_found', 'Agreement not found.' );
         }
 
-        if ( $new_status === 'completed' ) {
-            if ( ! class_exists( 'Olama_Reg_Agreement_Invoice' ) ) {
-                return new WP_Error( 'missing_accounting', 'Accounting module is not loaded.' );
-            }
-
-            return Olama_Reg_Agreement_Invoice::complete_agreement( $id );
+        if ( $new_status === 'draft' ) {
+            return $agreement->status === 'draft'
+                ? true
+                : new WP_Error( 'invalid_transition', __( 'لا يمكن إعادة عقد مكتمل أو ملغى إلى مسودة.', 'olama-registration' ) );
         }
-
-        if ( $new_status === 'cancelled' && class_exists( 'Olama_Reg_Agreement_Invoice' ) ) {
-            return Olama_Reg_Agreement_Invoice::cancel_agreement( $id );
+        if ( ! class_exists( 'Olama_Reg_Agreement_Invoice' ) ) {
+            return new WP_Error( 'missing_accounting', 'Accounting module is not loaded.' );
         }
-
-        return self::update( $id, [ 'status' => $new_status ] );
+        return $new_status === 'completed'
+            ? Olama_Reg_Agreement_Invoice::complete_agreement( $id )
+            : Olama_Reg_Agreement_Invoice::cancel_agreement( $id );
     }
 
     /**

@@ -106,17 +106,16 @@ class Olama_Reg_Billing_Payment {
             $default_status = 'pending_review';
         }
 
-        $status = sanitize_key( $data['status'] ?? $default_status );
-        if ( ! in_array( $status, [ 'draft', 'pending_review', 'posted', 'reversed', 'failed', 'cancelled' ], true ) ) {
-            $status = $default_status;
-        }
+        // A receipt request cannot bypass method review or create a reversal.
+        $requested = sanitize_key( $data['status'] ?? '' );
+        $status = in_array( $requested, [ 'draft', 'pending_review' ], true ) ? $requested : $default_status;
         if ( $method === 'cash' ) $status = 'posted';
 
         if ( ! $account_id ) {
             return new \WP_Error( 'missing_account', __( 'Please configure a default financial account before recording receipts.', 'olama-registration' ) );
         }
 
-        $cash_session_id = absint( $data['cash_session_id'] ?? 0 ) ?: null;
+        $cash_session_id = $method === 'cash' ? ( absint( $data['cash_session_id'] ?? 0 ) ?: null ) : null;
         if ( $method === 'cash' && $cash_session_id ) {
             $session = Olama_Reg_Cash_Session::get( $cash_session_id );
             if ( ! $session || (string) $session->status !== 'open' ) {
@@ -154,7 +153,9 @@ class Olama_Reg_Billing_Payment {
         ];
 
         // ── Transaction: insert payment + update totals ────────────────────────
-        $wpdb->query( 'START TRANSACTION' );
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+            return new \WP_Error( 'db_error', $wpdb->last_error );
+        }
 
         // Serialize posted receipts for the same invoice. Otherwise two
         // cashiers can pass the earlier balance check at the same time.
@@ -207,11 +208,12 @@ class Olama_Reg_Billing_Payment {
         }
 
         if ( $status === 'posted' ) {
-            // Allocate to installments
-            self::allocate_to_installments( $payment_id );
-
-            // Recalculate invoice totals (also handles status auto-update)
-            Olama_Reg_Billing_Invoice::recalculate_totals( $invoice_id );
+            if ( ! self::allocate_to_installments( $payment_id )
+                || ! Olama_Reg_Billing_Invoice::recalculate_totals( $invoice_id ) ) {
+                self::release_number_lock();
+                $wpdb->query( 'ROLLBACK' );
+                return new \WP_Error( 'allocation_failed', __( 'تعذر توزيع الدفعة وتحديث الفاتورة.', 'olama-registration' ) );
+            }
 
             if ( ! Olama_Reg_Receipt_Statement::capture( $payment_id, (string) $family_uid ) ) {
                 self::release_number_lock();
@@ -226,8 +228,12 @@ class Olama_Reg_Billing_Payment {
             }
         }
 
-        $wpdb->query( 'COMMIT' );
+        $committed = $wpdb->query( 'COMMIT' );
         self::release_number_lock();
+        if ( false === $committed ) {
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'commit_failed', __( 'تعذر تأكيد حفظ السند. تحقق من سجل السندات قبل إعادة المحاولة.', 'olama-registration' ) );
+        }
 
         // Audit
         self::log_audit( 'payment', $payment_id, 'payment_created', null,
@@ -305,7 +311,9 @@ class Olama_Reg_Billing_Payment {
             'notes'          => sanitize_textarea_field( $notes ) ?: __( 'عكس سند قبض رقم', 'olama-registration' ) . ' #' . $id,
         ];
 
-        $wpdb->query( 'START TRANSACTION' );
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+            return new \WP_Error( 'db_error', $wpdb->last_error );
+        }
         $locked_invoice = $wpdb->get_var( $wpdb->prepare(
             "SELECT id FROM " . self::t( 'olama_invoices' ) . " WHERE id = %d FOR UPDATE",
             (int) $payment->invoice_id
@@ -346,7 +354,11 @@ class Olama_Reg_Billing_Payment {
         }
         $new_payment_id = (int) $wpdb->insert_id;
 
-        self::reverse_allocations( $id, $new_payment_id );
+        if ( ! self::reverse_allocations( $id, $new_payment_id ) ) {
+            self::release_number_lock();
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'reversal_failed', __( 'تعذر تحديث الفاتورة وأقساطها عند عكس السند.', 'olama-registration' ) );
+        }
 
         $updated_original = $wpdb->update(
             self::t( 'olama_payments' ),
@@ -364,7 +376,11 @@ class Olama_Reg_Billing_Payment {
         }
 
         // Recalculate invoice totals
-        Olama_Reg_Billing_Invoice::recalculate_totals( (int) $payment->invoice_id );
+        if ( ! Olama_Reg_Billing_Invoice::recalculate_totals( (int) $payment->invoice_id ) ) {
+            self::release_number_lock();
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'reversal_failed', __( 'تعذر تحديث الفاتورة وأقساطها عند عكس السند.', 'olama-registration' ) );
+        }
 
         if ( ! Olama_Reg_Receipt_Statement::capture( $new_payment_id, (string) $payment->family_uid ) ) {
             self::release_number_lock();
@@ -378,8 +394,12 @@ class Olama_Reg_Billing_Payment {
             return $movement;
         }
 
-        $wpdb->query( 'COMMIT' );
+        $committed = $wpdb->query( 'COMMIT' );
         self::release_number_lock();
+        if ( false === $committed ) {
+            $wpdb->query( 'ROLLBACK' );
+            return new \WP_Error( 'commit_failed', __( 'تعذر تأكيد حفظ السند. تحقق من سجل السندات قبل إعادة المحاولة.', 'olama-registration' ) );
+        }
 
         self::log_audit( 'payment', $id, 'payment_reversed', $payment, self::get_payment_row( $id ) );
 
@@ -432,14 +452,14 @@ class Olama_Reg_Billing_Payment {
      * Allocate a payment to the oldest unpaid installments first.
      * Carries over remainder to subsequent installments.
      */
-    public static function allocate_to_installments( int $payment_id ): void {
+    public static function allocate_to_installments( int $payment_id ): bool {
         global $wpdb;
 
         $payment = self::get_payment_row( $payment_id );
-        if ( ! $payment ) return;
+        if ( ! $payment ) return false;
 
         $remaining = (float) $payment->amount;
-        if ( $remaining <= 0 ) return;
+        if ( $remaining <= 0 ) return false;
 
         $details = self::resolve_allocation_details( (int) $payment->invoice_id );
 
@@ -452,8 +472,9 @@ class Olama_Reg_Billing_Payment {
             (int) $payment->invoice_id
         ) );
 
+        if ( $wpdb->last_error ) return false;
         if ( empty( $installments ) ) {
-            $wpdb->insert( self::t( 'olama_payment_allocations' ), [
+            if ( false === $wpdb->insert( self::t( 'olama_payment_allocations' ), [
                 'payment_id'      => $payment_id,
                 'invoice_id'      => (int) $payment->invoice_id,
                 'installment_id'  => null,
@@ -463,8 +484,8 @@ class Olama_Reg_Billing_Payment {
                 'student_uid'     => $details['student_uid'],
                 'fee_category'    => $details['fee_category'],
                 'created_by'      => get_current_user_id(),
-            ] );
-            return;
+            ] ) ) return false;
+            return true;
         }
 
         foreach ( $installments as $inst ) {
@@ -484,16 +505,16 @@ class Olama_Reg_Billing_Payment {
                 $new_status = 'overdue';
             }
 
-            $wpdb->update(
+            if ( false === $wpdb->update(
                 self::t( 'olama_invoice_installments' ),
                 [
                     'amount_paid' => $new_paid,
                     'status'      => $new_status,
                 ],
                 [ 'id' => (int) $inst->id ]
-            );
+            ) ) return false;
 
-            $wpdb->insert( self::t( 'olama_payment_allocations' ), [
+            if ( false === $wpdb->insert( self::t( 'olama_payment_allocations' ), [
                 'payment_id'      => $payment_id,
                 'invoice_id'      => (int) $payment->invoice_id,
                 'installment_id'  => (int) $inst->id,
@@ -503,25 +524,26 @@ class Olama_Reg_Billing_Payment {
                 'student_uid'     => $details['student_uid'],
                 'fee_category'    => $details['fee_category'],
                 'created_by'      => get_current_user_id(),
-            ] );
+            ] ) ) return false;
         }
+        return round( $remaining, 2 ) === 0.0;
     }
 
     /**
      * Completely recalculates all installment allocations for an invoice.
      * Used when a payment is reversed to ensure accuracy.
      */
-    public static function reallocate_all_installments( int $invoice_id ): void {
+    public static function reallocate_all_installments( int $invoice_id ): bool {
         global $wpdb;
 
         // 1. Reset all installments amount_paid = 0 and status based on due_date
-        $wpdb->query( $wpdb->prepare(
+        if ( false === $wpdb->query( $wpdb->prepare(
             "UPDATE " . self::t( 'olama_invoice_installments' ) . " 
              SET amount_paid = 0, 
                  status = IF(due_date < CURDATE(), 'overdue', 'unpaid')
              WHERE invoice_id = %d",
             $invoice_id
-        ) );
+        ) ) ) return false;
 
         // 2. Get net sum of all payments for this invoice
         $net_paid = (float) $wpdb->get_var( $wpdb->prepare(
@@ -532,7 +554,8 @@ class Olama_Reg_Billing_Payment {
             $invoice_id
         ) );
 
-        if ( $net_paid <= 0 ) return;
+        if ( $wpdb->last_error ) return false;
+        if ( $net_paid <= 0 ) return true;
 
         // 3. Re-apply to installments in order
         $installments = $wpdb->get_results( $wpdb->prepare(
@@ -560,15 +583,16 @@ class Olama_Reg_Billing_Payment {
                 $new_status = 'overdue';
             }
 
-            $wpdb->update(
+            if ( false === $wpdb->update(
                 self::t( 'olama_invoice_installments' ),
                 [
                     'amount_paid' => $new_paid,
                     'status'      => $new_status,
                 ],
                 [ 'id' => (int) $inst->id ]
-            );
+            ) ) return false;
         }
+        return ! $wpdb->last_error;
     }
 
     public static function get_payment_allocations( int $payment_id ): array {
@@ -620,19 +644,22 @@ class Olama_Reg_Billing_Payment {
         return Olama_Reg_Status_Labels::label( $status, 'payment' );
     }
 
-    private static function reverse_allocations( int $original_payment_id, int $reversal_payment_id ): void {
+    private static function reverse_allocations( int $original_payment_id, int $reversal_payment_id ): bool {
         global $wpdb;
 
         $original = self::get_payment_row( $original_payment_id );
-        if ( ! $original ) return;
+        if ( ! $original ) return false;
 
         $allocations = self::get_payment_allocations( $original_payment_id );
+        if ( $wpdb->last_error ) return false;
         if ( empty( $allocations ) ) {
-            self::reallocate_all_installments( (int) $original->invoice_id );
-            return;
+            return self::reallocate_all_installments( (int) $original->invoice_id );
         }
 
+        $allocated = 0.0;
         foreach ( $allocations as $allocation ) {
+            if ( (int) $allocation->invoice_id !== (int) $original->invoice_id ) return false;
+            $allocated += (float) $allocation->amount;
             $amount = round( -1 * (float) $allocation->amount, 2 );
 
             if ( ! empty( $allocation->installment_id ) ) {
@@ -640,29 +667,31 @@ class Olama_Reg_Billing_Payment {
                     "SELECT * FROM " . self::t( 'olama_invoice_installments' ) . " WHERE id = %d",
                     (int) $allocation->installment_id
                 ) );
-                if ( $inst ) {
-                    $new_paid = max( 0, round( (float) $inst->amount_paid + $amount, 2 ) );
-                    $status = 'unpaid';
-                    if ( $new_paid >= (float) $inst->amount_due ) {
-                        $status = 'paid';
-                    } elseif ( $new_paid > 0 ) {
-                        $status = 'partially_paid';
-                    } elseif ( ! empty( $inst->due_date ) && $inst->due_date < date( 'Y-m-d' ) ) {
-                        $status = 'overdue';
-                    }
-
-                    $wpdb->update(
-                        self::t( 'olama_invoice_installments' ),
-                        [
-                            'amount_paid' => $new_paid,
-                            'status'      => $status,
-                        ],
-                        [ 'id' => (int) $inst->id ]
-                    );
+                if ( ! $inst || (int) $inst->invoice_id !== (int) $original->invoice_id
+                    || round( (float) $inst->amount_paid + $amount, 2 ) < 0 ) {
+                    return false;
                 }
+                $new_paid = max( 0, round( (float) $inst->amount_paid + $amount, 2 ) );
+                $status = 'unpaid';
+                if ( $new_paid >= (float) $inst->amount_due ) {
+                    $status = 'paid';
+                } elseif ( ! empty( $inst->due_date ) && $inst->due_date < current_time( 'Y-m-d' ) ) {
+                    $status = 'overdue';
+                } elseif ( $new_paid > 0 ) {
+                    $status = 'partially_paid';
+                }
+
+                if ( false === $wpdb->update(
+                    self::t( 'olama_invoice_installments' ),
+                    [
+                        'amount_paid' => $new_paid,
+                        'status'      => $status,
+                    ],
+                    [ 'id' => (int) $inst->id ]
+                ) ) return false;
             }
 
-            $wpdb->insert( self::t( 'olama_payment_allocations' ), [
+            if ( false === $wpdb->insert( self::t( 'olama_payment_allocations' ), [
                 'payment_id'                => $reversal_payment_id,
                 'invoice_id'                => (int) $allocation->invoice_id,
                 'installment_id'            => $allocation->installment_id ? (int) $allocation->installment_id : null,
@@ -673,8 +702,9 @@ class Olama_Reg_Billing_Payment {
                 'fee_category'              => $allocation->fee_category ?? null,
                 'reversed_allocation_id'    => (int) $allocation->id,
                 'created_by'                => get_current_user_id(),
-            ] );
+            ] ) ) return false;
         }
+        return round( $allocated, 2 ) === round( (float) $original->amount, 2 );
     }
 
     // ── Receipt data ──────────────────────────────────────────────────────────

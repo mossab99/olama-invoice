@@ -161,7 +161,7 @@ $money = static function ( $amount ): string {
                         <tr><td colspan="12" class="olama-reg-empty-state"><?php esc_html_e( 'لا توجد جلسات صندوق بعد.', 'olama-registration' ); ?></td></tr>
                     <?php else : foreach ( $sessions as $session ) : ?>
                         <?php
-                        $totals = Olama_Reg_Cash_Session::refresh_totals( (int) $session->id );
+                        $totals = Olama_Reg_Cash_Session::calculate_totals( (int) $session->id );
                         $expected = $totals['expected'];
                         $actual = $session->actual_closing_balance;
                         $difference = $actual === null ? null : round( (float) $actual - $expected, 2 );

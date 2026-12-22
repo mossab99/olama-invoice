@@ -456,6 +456,17 @@ class Olama_Reg_Cash_Bank_Movement {
             );
         }
 
+        // Serialize session movements with closing, including receipts whose
+        // session was selected before the payment transaction started.
+        $session_id = (int) $payload['cash_session_id'];
+        if ( $session_id && ! $wpdb->get_var( $wpdb->prepare(
+            "SELECT id FROM " . self::t( 'olama_cash_sessions' ) . "
+             WHERE id = %d AND account_id = %d AND status = 'open' FOR UPDATE",
+            $session_id, $payload['account_id']
+        ) ) ) {
+            return new \WP_Error( 'session_not_open', __( 'جلسة الصندوق غير مفتوحة أو لا تتبع الحساب المحدد.', 'olama-registration' ) );
+        }
+
         if ( ! self::acquire_number_lock() ) {
             return new \WP_Error( 'number_lock_failed', __( 'Could not reserve a movement number. Please try again.', 'olama-registration' ) );
         }
@@ -469,7 +480,28 @@ class Olama_Reg_Cash_Bank_Movement {
             return new \WP_Error( 'db_error', $wpdb->last_error );
         }
 
-        return (int) $wpdb->insert_id;
+        $movement_id = (int) $wpdb->insert_id;
+        if ( $session_id ) {
+            // A locking read sees the latest committed movements even if the
+            // caller's transaction already established a consistent snapshot.
+            $totals = $wpdb->get_row( $wpdb->prepare(
+                "SELECT COALESCE(SUM(IF(direction = 'in', amount, 0)), 0) AS incoming,
+                        COALESCE(SUM(IF(direction = 'out', amount, 0)), 0) AS outgoing
+                 FROM " . self::t( 'olama_cash_bank_movements' ) . "
+                 WHERE cash_session_id = %d AND status = 'posted' FOR UPDATE",
+                $session_id
+            ) );
+            if ( ! $totals || false === $wpdb->query( $wpdb->prepare(
+                "UPDATE " . self::t( 'olama_cash_sessions' ) . "
+                 SET cash_in_total = %s, cash_out_total = %s,
+                     expected_closing_balance = opening_balance + cash_in_total - cash_out_total
+                 WHERE id = %d",
+                $totals->incoming, $totals->outgoing, $session_id
+            ) ) ) {
+                return new \WP_Error( 'session_update_failed', __( 'تعذر تحديث إجمالي جلسة الصندوق.', 'olama-registration' ) );
+            }
+        }
+        return $movement_id;
     }
 
     private static function get_payment( int $payment_id ): ?object {

@@ -126,7 +126,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
                             <span class="dashicons dashicons-printer"></span>
                         </a>
                         
-                        <?php if ( (float)$inv->amount_paid == 0 && $inv->status !== 'cancelled' ): ?>
+                        <?php if ( empty( $inv->agreement_id ) && (float)$inv->amount_paid == 0 && $inv->status !== 'cancelled' ): ?>
                             <button class="button button-small olama-reg-cancel-invoice-btn"
                                     data-id="<?php echo esc_attr( $inv->id ); ?>"
                                     title="<?php esc_attr_e( 'إلغاء الفاتورة', 'olama-registration' ); ?>"

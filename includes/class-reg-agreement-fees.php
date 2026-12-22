@@ -185,10 +185,10 @@ class Olama_Reg_Agreement_Fees {
     /**
      * Mark fee as invoiced
      */
-    public static function mark_invoiced( int $fee_id, int $invoice_id ): void {
+    public static function mark_invoiced( int $fee_id, int $invoice_id ): bool {
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_fees';
-        $wpdb->update( $table, [
+        return false !== $wpdb->update( $table, [
             'invoice_id'  => $invoice_id,
             'paid_status' => 'invoiced',
         ], [ 'id' => $fee_id ] );
@@ -450,7 +450,7 @@ class Olama_Reg_Agreement_Fees {
                 'new_total'      => $new_total,
                 'lines'          => [
                     [
-                        'line_type'         => 'fee_line_change',
+                        'line_type'         => 'cancel_fee',
                         'related_fee_id'    => $fee_id,
                         'student_id'        => $fee->child_id,
                         'description'       => sprintf( __( 'إلغاء بند: %s', 'olama-registration' ), $fee->label ),
@@ -477,35 +477,10 @@ class Olama_Reg_Agreement_Fees {
                 ],
             ];
 
-            $amendment_id = Olama_Reg_Agreement_Amendment::create( $agreement_id, $amendment_payload );
-            if ( is_wp_error( $amendment_id ) ) {
-                return $amendment_id;
-            }
-
-            // Auto-approve the amendment
-            $approved = Olama_Reg_Agreement_Amendment::approve( $amendment_id );
-            if ( is_wp_error( $approved ) ) {
-                return $approved;
-            }
-
-            // Auto-post the amendment to trigger credit note creation and recalculate totals
-            $posted = Olama_Reg_Agreement_Amendment::post( $amendment_id );
+            $posted = Olama_Reg_Agreement_Amendment::cancel_fee_and_post( $agreement_id, $amendment_payload );
             if ( is_wp_error( $posted ) ) {
                 return $posted;
             }
-
-            // Update original fee record cancellation metadata
-            $wpdb->update(
-                $wpdb->prefix . 'olama_agreement_fees',
-                [
-                    'status'                    => 'cancelled_by_adjustment',
-                    'cancelled_at'              => current_time( 'mysql' ),
-                    'cancelled_by'              => get_current_user_id(),
-                    'cancellation_reason'       => $reason,
-                    'cancellation_amendment_id' => $amendment_id,
-                ],
-                [ 'id' => $fee_id ]
-            );
 
             $payer_id = $agreement->payer_id;
             $academic_year_id = (int) $agreement->academic_year_id;

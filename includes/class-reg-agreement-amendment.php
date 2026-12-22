@@ -95,7 +95,9 @@ class Olama_Reg_Agreement_Amendment {
         self::write_audit( 'agreement_amendment_created', $amendment_id, null, self::get( $amendment_id ) );
 
         foreach ( (array) ( $data['lines'] ?? [] ) as $line ) {
-            self::add_line( $amendment_id, $agreement_id, $invoice_id, $line );
+            if ( ! self::add_line( $amendment_id, $agreement_id, $invoice_id, $line ) ) {
+                return new \WP_Error( 'line_failed', __( 'تعذر حفظ بند التعديل.', 'olama-registration' ) );
+            }
         }
 
         return $amendment_id;
@@ -150,10 +152,79 @@ class Olama_Reg_Agreement_Amendment {
         ], 'agreement_amendment_cancelled' );
     }
 
-    public static function post( int $amendment_id ): bool|\WP_Error {
+    private static function atomic( callable $operation ): int|bool|\WP_Error {
         global $wpdb;
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+            return new \WP_Error( 'db_error', $wpdb->last_error );
+        }
+        try {
+            $result = $operation();
+            if ( is_wp_error( $result ) ) {
+                $wpdb->query( 'ROLLBACK' );
+                return $result;
+            }
+            if ( false === $wpdb->query( 'COMMIT' ) ) {
+                return new \WP_Error( 'db_error', $wpdb->last_error );
+            }
+            return $result;
+        } catch ( \Throwable $error ) {
+            $wpdb->query( 'ROLLBACK' );
+            throw $error;
+        }
+    }
 
-        $amendment = self::get( $amendment_id );
+    public static function add_fee_and_post( int $agreement_id, array $data, string $reason ): int|\WP_Error {
+        return self::atomic( static function () use ( $agreement_id, $data, $reason ) {
+            global $wpdb;
+            $old = $wpdb->get_var( $wpdb->prepare(
+                "SELECT total_amount FROM " . self::t( 'olama_agreements' ) . " WHERE id = %d AND status = 'completed' FOR UPDATE",
+                $agreement_id
+            ) );
+            if ( null === $old || ! ( $fee_id = Olama_Reg_Agreement_Fees::add( $agreement_id, $data, true ) ) ) {
+                return new \WP_Error( 'fee_failed', __( 'تعذر إضافة الرسم إلى العقد المكتمل.', 'olama-registration' ) );
+            }
+            $net = round( round( (float) $data['amount'], 2 ) - round( (float) ( $data['discount'] ?? 0 ), 2 ), 2 );
+            $id = self::create( $agreement_id, [
+                'amendment_type' => 'add_fee',
+                'reason' => $reason,
+                'old_total' => $old,
+                'new_total' => (float) $old + $net,
+                'lines' => [ [
+                    'line_type' => 'add_fee',
+                    'related_fee_id' => $fee_id,
+                    'description' => $data['label'] ?? '',
+                    'new_amount' => $net,
+                    'after_state' => [ 'fee_id' => $fee_id ] + $data,
+                ] ],
+            ] );
+            if ( is_wp_error( $id ) ) return $id;
+            $approval = self::approve( $id );
+            if ( is_wp_error( $approval ) ) return $approval;
+            $posted = self::post_locked( $id );
+            return is_wp_error( $posted ) ? $posted : $fee_id;
+        } );
+    }
+
+    public static function cancel_fee_and_post( int $agreement_id, array $payload ): bool|\WP_Error {
+        return self::atomic( static function () use ( $agreement_id, $payload ) {
+            $id = self::create( $agreement_id, $payload );
+            if ( is_wp_error( $id ) ) return $id;
+            $approval = self::approve( $id );
+            if ( is_wp_error( $approval ) ) return $approval;
+            return self::post_locked( $id );
+        } );
+    }
+
+    public static function post( int $amendment_id ): bool|\WP_Error {
+        return self::atomic( static fn() => self::post_locked( $amendment_id ) );
+    }
+
+    private static function post_locked( int $amendment_id ): bool|\WP_Error {
+        global $wpdb;
+        $amendment = $wpdb->get_row( $wpdb->prepare(
+            "SELECT * FROM " . self::t( 'olama_agreement_amendments' ) . " WHERE id = %d FOR UPDATE",
+            $amendment_id
+        ) );
         if ( ! $amendment ) {
             return new \WP_Error( 'amendment_not_found', __( 'تعديل العقد غير موجود.', 'olama-registration' ) );
         }
@@ -164,27 +235,35 @@ class Olama_Reg_Agreement_Amendment {
             return new \WP_Error( 'reason_required', __( 'سبب التعديل مطلوب قبل الترحيل.', 'olama-registration' ) );
         }
 
-        $invoice_id = class_exists( 'Olama_Reg_Agreement_Policy' )
-            ? Olama_Reg_Agreement_Policy::get_linked_invoice_id( (int) $amendment->agreement_id )
-            : (int) $amendment->invoice_id;
-        if ( $invoice_id <= 0 ) {
-            return new \WP_Error( 'invoice_not_found', __( 'لا توجد فاتورة مرتبطة بالعقد.', 'olama-registration' ) );
+        $agreement_id = (int) $amendment->agreement_id;
+        $agreement = $wpdb->get_row( $wpdb->prepare(
+            "SELECT status, total_amount FROM " . self::t( 'olama_agreements' ) . " WHERE id = %d FOR UPDATE",
+            $agreement_id
+        ) );
+        $invoices = $wpdb->get_results( $wpdb->prepare(
+            "SELECT id, amount_paid, balance FROM " . self::t( 'olama_invoices' ) . "
+             WHERE agreement_id = %d AND status != 'cancelled' FOR UPDATE", $agreement_id
+        ) );
+        if ( ! $agreement || $agreement->status !== 'completed' || count( (array) $invoices ) !== 1
+            || (int) $amendment->invoice_id !== (int) $invoices[0]->id ) {
+            return new \WP_Error( 'invoice_conflict', __( 'تعذر التحقق من فاتورة العقد المرتبطة بالتعديل.', 'olama-registration' ) );
         }
-
-        $amendment->invoice_id = $invoice_id;
-        $diff = round( (float) $amendment->difference_amount, 3 );
+        $invoice_id = (int) $invoices[0]->id;
         $amendment_type = (string) $amendment->amendment_type;
-        $wpdb->query( 'START TRANSACTION' );
-
+        $old = round( (float) $amendment->old_total, 2 );
+        $new = round( (float) $amendment->new_total, 2 );
+        $diff = round( $new - $old, 2 );
+        if ( (float) $amendment->new_total < 0 || round( (float) $agreement->total_amount, 2 ) !== ( $amendment_type === 'add_fee' ? $new : $old )
+            || round( (float) $invoices[0]->amount_paid + (float) $invoices[0]->balance, 2 ) !== $old
+            || round( (float) $amendment->difference_amount, 2 ) !== $diff ) {
+            return new \WP_Error( 'stale_amendment', __( 'تغير إجمالي العقد أو الفاتورة. راجع مبالغ التعديل قبل الترحيل.', 'olama-registration' ) );
+        }
         $adjustment_id = 0;
-        if ( $diff > 0 ) {
-            $adjustment_id = self::create_debit_adjustment( $amendment_id );
-        } elseif ( $diff < 0 ) {
-            $adjustment_id = self::create_credit_adjustment( $amendment_id );
+        if ( $diff != 0 ) {
+            $adjustment_id = self::create_invoice_adjustment( $amendment, $diff > 0 ? 'debit' : 'credit', abs( $diff ) );
         }
 
         if ( is_wp_error( $adjustment_id ) ) {
-            $wpdb->query( 'ROLLBACK' );
             return $adjustment_id;
         }
 
@@ -202,25 +281,38 @@ class Olama_Reg_Agreement_Amendment {
             );
 
         if ( ! $agreement_updated ) {
-            $wpdb->query( 'ROLLBACK' );
             return new \WP_Error( 'agreement_update_failed', __( 'تعذر تحديث إجمالي العقد بعد الترحيل.', 'olama-registration' ) );
         }
 
-        if ( $diff != 0 ) {
-            // For add_fee amendments, the fee is already added; just link it to invoice and mark as invoiced
-            if ( $amendment_type === 'add_fee' ) {
-                $lines = self::get_lines( $amendment_id );
-                foreach ( $lines as $line ) {
-                    if ( $line->line_type === 'add_fee' && ! empty( $line->related_fee_id ) ) {
-                        $wpdb->update(
-                            $wpdb->prefix . 'olama_agreement_fees',
-                            [
-                                'invoice_id'  => $invoice_id,
-                                'paid_status' => 'invoiced',
-                            ],
-                            [ 'id' => (int) $line->related_fee_id ]
-                        );
-                    }
+        $lines = self::get_lines( $amendment_id );
+        if ( $wpdb->last_error ) {
+            return new \WP_Error( 'line_failed', __( 'تعذر قراءة بنود التعديل.', 'olama-registration' ) );
+        }
+        $line = count( $lines ) === 1 ? $lines[0] : null;
+        $cancel_fee = $line && $line->line_type === 'cancel_fee';
+        if ( $diff != 0 || $cancel_fee || $amendment_type === 'add_fee' ) {
+            if ( $amendment_type === 'add_fee' || $cancel_fee ) {
+                $fee = $line ? $wpdb->get_row( $wpdb->prepare(
+                    "SELECT * FROM " . self::t( 'olama_agreement_fees' ) . "
+                     WHERE id = %d AND agreement_id = %d AND status = 'active' FOR UPDATE",
+                    (int) $line->related_fee_id, $agreement_id
+                ) ) : null;
+                if ( ! $fee || ( ! $cancel_fee && $line->line_type !== 'add_fee' )
+                    || ( $cancel_fee ? (int) $fee->invoice_id !== $invoice_id : ! empty( $fee->invoice_id ) )
+                    || round( (float) $fee->net_amount, 2 ) !== ( $cancel_fee ? -$diff : $diff ) ) {
+                    return new \WP_Error( 'fee_conflict', __( 'بند الرسم لا يطابق تعديل العقد.', 'olama-registration' ) );
+                }
+                // A cancelled fee is already excluded from totals. A second
+                // negative fee would deduct the same amount twice.
+                $changes = $cancel_fee ? [
+                    'status' => 'cancelled_by_adjustment',
+                    'cancelled_at' => current_time( 'mysql' ),
+                    'cancelled_by' => get_current_user_id(),
+                    'cancellation_reason' => $amendment->reason,
+                    'cancellation_amendment_id' => $amendment_id,
+                ] : [ 'invoice_id' => $invoice_id, 'paid_status' => 'invoiced' ];
+                if ( ! $wpdb->update( self::t( 'olama_agreement_fees' ), $changes, [ 'id' => $fee->id ] ) ) {
+                    return new \WP_Error( 'fee_failed', __( 'تعذر تحديث الرسم.', 'olama-registration' ) );
                 }
             } else {
                 $first_child_id = $wpdb->get_var( $wpdb->prepare(
@@ -250,7 +342,6 @@ class Olama_Reg_Agreement_Amendment {
                 );
 
                 if ( false === $inserted_fee ) {
-                    $wpdb->query( 'ROLLBACK' );
                     return new \WP_Error( 'fee_insert_failed', __( 'تعذر إضافة بند التعديل المالي لرسوم العقد.', 'olama-registration' ) );
                 }
 
@@ -266,7 +357,6 @@ class Olama_Reg_Agreement_Amendment {
                 (string) $amendment->effective_date
             );
             if ( is_wp_error( $redistributed ) ) {
-                $wpdb->query( 'ROLLBACK' );
                 return $redistributed;
             }
 
@@ -279,6 +369,7 @@ class Olama_Reg_Agreement_Amendment {
         }
 
         $updates = [
+            'invoice_id' => $invoice_id,
             'status'    => 'posted',
             'posted_by' => get_current_user_id(),
             'posted_at' => current_time( 'mysql' ),
@@ -289,15 +380,13 @@ class Olama_Reg_Agreement_Amendment {
             $updates['credit_adjustment_id'] = (int) $adjustment_id;
         }
 
-        $updated = $wpdb->update( self::t( 'olama_agreement_amendments' ), $updates, [ 'id' => $amendment_id ] );
-        if ( $updated === false ) {
-            $wpdb->query( 'ROLLBACK' );
+        $updated = $wpdb->update( self::t( 'olama_agreement_amendments' ), $updates, [ 'id' => $amendment_id, 'status' => 'approved' ] );
+        if ( ! $updated ) {
             return new \WP_Error( 'post_failed', __( 'تعذر ترحيل تعديل العقد.', 'olama-registration' ) );
         }
 
         self::write_audit( 'agreement_amendment_posted', $amendment_id, $amendment, self::get( $amendment_id ) );
         self::write_audit( $diff >= 0 ? 'agreement_amount_increased' : 'agreement_amount_decreased', (int) $amendment->agreement_id, null, self::get( $amendment_id ) );
-        $wpdb->query( 'COMMIT' );
 
         $payer_id = $wpdb->get_var($wpdb->prepare(
             "SELECT payer_id FROM " . self::t( 'olama_agreements' ) . " WHERE id = %d AND payer_type = 'family'",
@@ -322,24 +411,6 @@ class Olama_Reg_Agreement_Amendment {
             'difference_amount' => $difference,
             'direction' => $difference > 0 ? 'debit' : ( $difference < 0 ? 'credit' : 'none' ),
         ];
-    }
-
-    public static function create_debit_adjustment( int $amendment_id ): int|\WP_Error {
-        $amendment = self::get( $amendment_id );
-        if ( ! $amendment || (float) $amendment->difference_amount <= 0 ) {
-            return new \WP_Error( 'invalid_debit_amendment', __( 'لا توجد زيادة مالية صالحة لإنشاء إشعار مدين.', 'olama-registration' ) );
-        }
-
-        return self::create_invoice_adjustment( $amendment, 'debit', abs( (float) $amendment->difference_amount ) );
-    }
-
-    public static function create_credit_adjustment( int $amendment_id ): int|\WP_Error {
-        $amendment = self::get( $amendment_id );
-        if ( ! $amendment || (float) $amendment->difference_amount >= 0 ) {
-            return new \WP_Error( 'invalid_credit_amendment', __( 'لا يوجد تخفيض مالي صالح لإنشاء إشعار دائن.', 'olama-registration' ) );
-        }
-
-        return self::create_invoice_adjustment( $amendment, 'credit', abs( (float) $amendment->difference_amount ) );
     }
 
     public static function reschedule_unpaid_installments( int $amendment_id, array $schedule ): bool|\WP_Error {
@@ -426,7 +497,8 @@ class Olama_Reg_Agreement_Amendment {
             $type,
             $amount,
             (string) $amendment->reason,
-            (string) $amendment->admin_notes
+            (string) $amendment->admin_notes,
+            (int) $amendment->agreement_id
         );
 
         if ( is_wp_error( $result ) ) {
@@ -480,10 +552,17 @@ class Olama_Reg_Agreement_Amendment {
         global $wpdb;
 
         $before = self::get( $amendment_id );
+        if ( ! $before || in_array( $before->status, [ 'posted', 'cancelled' ], true )
+            || ( 'approved' === $status && ! in_array( $before->status, [ 'draft', 'pending_approval' ], true ) ) ) {
+            return new \WP_Error( 'immutable_amendment', __( 'تعذر تغيير حالة التعديل.', 'olama-registration' ) );
+        }
         $data = array_merge( [ 'status' => $status ], $extra );
-        $updated = $wpdb->update( self::t( 'olama_agreement_amendments' ), $data, [ 'id' => $amendment_id ] );
+        $updated = $wpdb->update( self::t( 'olama_agreement_amendments' ), $data, [
+            'id' => $amendment_id,
+            'status' => $before->status,
+        ] );
 
-        if ( $updated === false ) {
+        if ( ! $updated ) {
             return new \WP_Error( 'status_update_failed', __( 'تعذر تحديث حالة تعديل العقد.', 'olama-registration' ) );
         }
 
@@ -544,7 +623,9 @@ class Olama_Reg_Agreement_Amendment {
 
         $amendments = $wpdb->get_results( $wpdb->prepare(
             "SELECT * FROM " . self::t( 'olama_agreement_amendments' ) . "
-             WHERE agreement_id = %d AND status = 'posted'",
+             WHERE agreement_id = %d AND status = 'posted'
+             AND id NOT IN (SELECT cancellation_amendment_id FROM " . self::t( 'olama_agreement_fees' ) . "
+                            WHERE cancellation_amendment_id IS NOT NULL)",
             $agreement_id
         ) );
 

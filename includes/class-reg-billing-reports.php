@@ -145,7 +145,7 @@ class Olama_Reg_Billing_Reports {
             FROM " . self::t( 'olama_payments' ) . " p
             {$join}
             WHERE {$where}
-            GROUP BY method";
+            GROUP BY 1";
 
         if ( ! empty( $params ) ) {
             $results = $wpdb->get_results( $wpdb->prepare( $query, ...$params ) );

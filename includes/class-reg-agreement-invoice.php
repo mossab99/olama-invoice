@@ -194,6 +194,16 @@ class Olama_Reg_Agreement_Invoice {
         }
 
         $owns_transaction = self::begin_atomic( 'olama_due_schedule' );
+        $history = $wpdb->get_var( $wpdb->prepare(
+            "SELECT inst.id FROM " . self::t( 'olama_invoice_installments' ) . " inst
+             LEFT JOIN " . self::t( 'olama_payment_allocations' ) . " pa ON pa.installment_id = inst.id
+             WHERE inst.agreement_id = %d AND (inst.amount_paid > 0 OR pa.id IS NOT NULL) LIMIT 1 FOR UPDATE",
+            $agreement_id
+        ) );
+        if ( $wpdb->last_error || $history ) {
+            self::rollback_atomic( $owns_transaction, 'olama_due_schedule' );
+            return new \WP_Error( 'schedule_locked', __( 'لا يمكن استبدال أقساط مرتبطة بحركات دفع. استخدم إعادة توزيع الرصيد.', 'olama-registration' ) );
+        }
         if ( false === $wpdb->delete( self::t( 'olama_invoice_installments' ), [ 'agreement_id' => $agreement_id ] ) ) {
             self::rollback_atomic( $owns_transaction, 'olama_due_schedule' );
             return new \WP_Error( 'db_error', $wpdb->last_error );
@@ -365,6 +375,23 @@ class Olama_Reg_Agreement_Invoice {
         $kept_rows = array_slice( $remaining_rows, 0, $remaining_count );
         $removed_rows = array_slice( $remaining_rows, $remaining_count );
 
+        // A reversed receipt leaves a zero paid amount but both allocation
+        // rows still reference the original installment. Retain that row.
+        foreach ( $removed_rows as $key => $line ) {
+            $history = $wpdb->get_var( $wpdb->prepare(
+                'SELECT id FROM ' . self::t( 'olama_payment_allocations' ) . ' WHERE installment_id = %d LIMIT 1',
+                (int) $line->id
+            ) );
+            if ( $wpdb->last_error ) {
+                return new \WP_Error( 'allocation_check_failed', __( 'تعذر التحقق من دفعات القسط.', 'olama-registration' ) );
+            }
+            if ( $history ) {
+                $kept_rows[] = $line;
+                unset( $removed_rows[ $key ] );
+            }
+        }
+        $remaining_count = max( $remaining_count, count( $kept_rows ) );
+
         foreach ( $removed_rows as $line ) {
             if ( (float) $line->amount_paid > 0 ) {
                 return new \WP_Error(
@@ -472,13 +499,15 @@ class Olama_Reg_Agreement_Invoice {
 
         $final_rows = array_merge( $settled, $kept_rows );
         foreach ( $final_rows as $index => $line ) {
-            $wpdb->update(
+            if ( false === $wpdb->update(
                 self::t( 'olama_invoice_installments' ),
                 [ 'installment_no' => $index + 1 ],
                 [ 'id' => (int) $line->id ],
                 [ '%d' ],
                 [ '%d' ]
-            );
+            ) ) {
+                return new \WP_Error( 'renumber_failed', __( 'تعذر تحديث ترتيب الأقساط.', 'olama-registration' ) );
+            }
         }
 
         return true;
@@ -550,6 +579,39 @@ class Olama_Reg_Agreement_Invoice {
     }
 
     public static function complete_agreement( int $agreement_id ): bool|\WP_Error {
+        return self::transition( $agreement_id, 'completed' );
+    }
+
+    private static function transition( int $agreement_id, string $status ): bool|\WP_Error {
+        global $wpdb;
+
+        $savepoint = 'olama_agreement_transition';
+        $owns = self::begin_atomic( $savepoint );
+        try {
+            $locked = $wpdb->get_var( $wpdb->prepare(
+                'SELECT id FROM ' . self::t( 'olama_agreements' ) . ' WHERE id = %d FOR UPDATE',
+                $agreement_id
+            ) );
+            if ( ! $locked ) {
+                $result = new \WP_Error( 'not_found', __( 'العقد غير موجود.', 'olama-registration' ) );
+            } else {
+                $result = $status === 'completed'
+                    ? self::complete_locked( $agreement_id )
+                    : self::cancel_locked( $agreement_id );
+            }
+            if ( true !== $result ) {
+                self::rollback_atomic( $owns, $savepoint );
+                return is_wp_error( $result ) ? $result : new \WP_Error( 'transition_failed', __( 'تعذر تحديث حالة العقد.', 'olama-registration' ) );
+            }
+            self::commit_atomic( $owns, $savepoint );
+            return true;
+        } catch ( \Throwable $error ) {
+            self::rollback_atomic( $owns, $savepoint );
+            throw $error;
+        }
+    }
+
+    private static function complete_locked( int $agreement_id ): bool|\WP_Error {
         global $wpdb;
 
         $validation = self::validate_completion( $agreement_id );
@@ -557,21 +619,26 @@ class Olama_Reg_Agreement_Invoice {
             return $validation;
         }
 
-        $wpdb->query( 'START TRANSACTION' );
+        $active = $wpdb->get_col( $wpdb->prepare(
+            "SELECT id FROM " . self::t( 'olama_invoices' ) . " WHERE agreement_id = %d AND status != 'cancelled' FOR UPDATE",
+            $agreement_id
+        ) );
+        if ( $wpdb->last_error || count( $active ) > 1 ) {
+            return new \WP_Error( 'invoice_conflict', __( 'تعذر التحقق من فواتير العقد قبل الإكمال.', 'olama-registration' ) );
+        }
+
         $snapshot = Olama_Reg_Contract_Renderer::snapshot( $agreement_id );
         if ( is_wp_error( $snapshot ) ) {
-            $wpdb->query( 'ROLLBACK' );
             return $snapshot;
         }
 
         $invoice_id = self::generate_invoice( $agreement_id );
 
         if ( is_wp_error( $invoice_id ) ) {
-            $wpdb->query( 'ROLLBACK' );
             return $invoice_id;
         }
 
-        $wpdb->update(
+        $linked = $wpdb->update(
             self::t( 'olama_invoice_installments' ),
             [ 'invoice_id' => (int) $invoice_id ],
             [ 'agreement_id' => $agreement_id ],
@@ -579,15 +646,18 @@ class Olama_Reg_Agreement_Invoice {
             [ '%d' ]
         );
 
-        $fees = Olama_Reg_Agreement_Fees::get_billable_by_agreement( $agreement_id );
-        foreach ( $fees as $fee ) {
-            Olama_Reg_Agreement_Fees::mark_invoiced( (int) $fee->id, (int) $invoice_id );
+        if ( false === $linked ) {
+            return new \WP_Error( 'link_failed', __( 'تعذر ربط أقساط العقد بالفاتورة.', 'olama-registration' ) );
         }
 
-        Olama_Reg_Agreement::update( $agreement_id, [ 'status' => 'completed' ] );
-        $wpdb->query( 'COMMIT' );
+        $fees = Olama_Reg_Agreement_Fees::get_billable_by_agreement( $agreement_id );
+        foreach ( $fees as $fee ) {
+            if ( ! Olama_Reg_Agreement_Fees::mark_invoiced( (int) $fee->id, (int) $invoice_id ) ) {
+                return new \WP_Error( 'link_failed', __( 'تعذر ربط رسوم العقد بالفاتورة.', 'olama-registration' ) );
+            }
+        }
 
-        return true;
+        return Olama_Reg_Agreement::update( $agreement_id, [ 'status' => 'completed' ] );
     }
 
     public static function generate_invoice( int $agreement_id, array $fee_ids = [] ): int|\WP_Error {
@@ -668,7 +738,7 @@ class Olama_Reg_Agreement_Invoice {
         }
 
         if ( $existing ) {
-            $updated = Olama_Reg_Billing_Invoice::update( (int) $existing->id, $invoice_data );
+            $updated = Olama_Reg_Billing_Invoice::update( (int) $existing->id, $invoice_data, $agreement_id );
             if ( is_wp_error( $updated ) ) {
                 return $updated;
             }
@@ -679,29 +749,43 @@ class Olama_Reg_Agreement_Invoice {
     }
 
     public static function cancel_agreement( int $agreement_id ): bool|\WP_Error {
+        return self::transition( $agreement_id, 'cancelled' );
+    }
+
+    private static function cancel_locked( int $agreement_id ): bool|\WP_Error {
         global $wpdb;
 
+        $ids = $wpdb->get_col( $wpdb->prepare(
+            "SELECT id FROM " . self::t( 'olama_invoices' ) . " WHERE agreement_id = %d AND status != 'cancelled' ORDER BY id FOR UPDATE",
+            $agreement_id
+        ) );
+        if ( $wpdb->last_error || count( $ids ) > 1 ) {
+            return new \WP_Error( 'invoice_conflict', __( 'تعذر تحديد فاتورة واحدة للعقد. راجع الفواتير المرتبطة قبل الإلغاء.', 'olama-registration' ) );
+        }
+
         if ( class_exists( 'Olama_Reg_Agreement_Policy' ) ) {
+            if ( ! $ids && Olama_Reg_Agreement_Policy::has_invoice( $agreement_id ) ) {
+                // A legacy notes match is insufficient authority to cancel an invoice.
+                return new \WP_Error( 'verify_invoice', __( 'يرجى التحقق من ارتباط الفاتورة القديمة بالعقد قبل الإلغاء.', 'olama-registration' ) );
+            }
             $allowed = Olama_Reg_Agreement_Policy::can_cancel_agreement( $agreement_id );
             if ( is_wp_error( $allowed ) ) {
                 return $allowed;
             }
         }
 
-        $invoice = $wpdb->get_row( $wpdb->prepare(
-            "SELECT * FROM " . self::t( 'olama_invoices' ) . " WHERE agreement_id = %d AND status != 'cancelled' ORDER BY id ASC LIMIT 1",
-            $agreement_id
-        ) );
-
-        if ( $invoice && (float) $invoice->amount_paid > 0 ) {
-            return new \WP_Error( 'has_payments', __( 'لا يمكن إلغاء العقد مباشرة لوجود مدفوعات مرتبطة بالفاتورة.', 'olama-registration' ) );
-        }
-
-        if ( $invoice ) {
-            $cancelled = Olama_Reg_Billing_Invoice::cancel( (int) $invoice->id );
+        if ( $ids ) {
+            $cancelled = Olama_Reg_Billing_Invoice::cancel( (int) $ids[0], $agreement_id );
             if ( is_wp_error( $cancelled ) ) {
                 return $cancelled;
             }
+        }
+        if ( false === $wpdb->update(
+            self::t( 'olama_invoice_installments' ),
+            [ 'status' => 'cancelled' ],
+            [ 'agreement_id' => $agreement_id, 'invoice_id' => 0 ]
+        ) ) {
+            return new \WP_Error( 'schedule_failed', __( 'تعذر إلغاء استحقاقات العقد.', 'olama-registration' ) );
         }
 
         return Olama_Reg_Agreement::update( $agreement_id, [ 'status' => 'cancelled' ] );
