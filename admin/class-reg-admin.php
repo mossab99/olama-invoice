@@ -291,10 +291,14 @@ class Olama_Reg_Admin {
                 // Use file modification time so browser always gets the latest version after edits
                 filemtime( OLAMA_REG_PATH . 'assets/css/os-hub.css' )
             );
+            wp_enqueue_style( 'olama-audit', OLAMA_REG_URL . 'assets/css/customer-audit.css',
+                [ 'os-hub' ], filemtime( OLAMA_REG_PATH . 'assets/css/customer-audit.css' ) );
+            wp_enqueue_script( 'olama-audit', OLAMA_REG_URL . 'assets/js/customer-audit.js',
+                [], filemtime( OLAMA_REG_PATH . 'assets/js/customer-audit.js' ), true );
             wp_enqueue_script(
                 'os-hub',
                 OLAMA_REG_URL . 'assets/js/os-hub.js',
-                [ 'jquery' ],
+                [ 'jquery', 'olama-audit' ],
                 // Use file modification time so browser always gets the latest version after edits
                 filemtime( OLAMA_REG_PATH . 'assets/js/os-hub.js' ),
                 true

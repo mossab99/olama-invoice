@@ -1,0 +1,70 @@
+.oa-audit {
+    --border:#dbe3ee;
+    --ink:#17324e;
+    color:var(--ink);
+    text-align:right;
+    font-size:13px;
+    line-height:1.65;
+    min-width:0;
+    container-type:inline-size;
+}
+.oa-audit * {box-sizing:border-box}
+.oa-audit header,.oa-audit .oa-tools,.oa-audit nav,.oa-audit .oa-links {
+    display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+}
+.oa-audit header {justify-content:space-between;margin-bottom:16px}
+.oa-audit h2,.oa-audit h3 {color:var(--ink);margin:0;font-size:16px;line-height:1.7}
+.oa-audit h3 {margin:20px 0 8px;font-size:14px}
+.oa-audit button,.oa-audit input,.oa-audit select {
+    border:1px solid var(--border); border-radius:7px; min-height:36px; margin:0;
+    padding:5px 10px; font:inherit; background:white; color:var(--ink);
+}
+.oa-audit button {cursor:pointer;font-weight:600;color:#155db1}
+.oa-audit button:hover,.oa-audit button:focus-visible {border-color:#3378be;background:#eff6ff}
+.oa-audit button:disabled {opacity:.5;cursor:default}
+.oa-audit button.oa-primary,.oa-audit .oa-stats button[aria-pressed=true] {background:#164c85;color:white;border-color:#164c85}
+.oa-audit .oa-stats {display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin:12px 0}
+.oa-audit .oa-stats button {text-align:right;font-size:12px;padding:10px 12px;color:#425974}
+.oa-audit .oa-stats strong {display:block;font-size:21px;line-height:1.5;font-variant-numeric:tabular-nums}
+.oa-audit .oa-form,.oa-audit details>div {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:end}
+.oa-audit .oa-form {padding:14px;border:1px solid var(--border);border-radius:10px;background:#f6f9fc}
+.oa-audit .oa-form label {display:grid;gap:4px;font-size:12px;font-weight:600;min-width:0}
+.oa-audit .oa-form input,.oa-audit .oa-form select {width:100%;min-width:0;max-width:none;font-size:13px;font-weight:400}
+.oa-audit .oa-form select {appearance:auto}
+.oa-audit .oa-search {grid-column:span 2}
+.oa-audit details {grid-column:1/-1}
+.oa-audit summary {color:#155db1;cursor:pointer;font-weight:600}
+.oa-audit details>div {margin-top:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.oa-audit .oa-form .oa-tools {grid-column:1/-1}
+.oa-audit .oa-message,.oa-audit .oa-hint,.oa-audit small,.oa-audit dt {color:#536982;font-size:12px}
+.oa-audit .oa-results {overflow:auto}
+.oa-audit table {width:100%;border-spacing:0;text-align:right;border:1px solid var(--border);border-radius:9px;overflow:hidden;font-size:13px}
+.oa-audit td,.oa-audit th {padding:11px 9px;vertical-align:middle;text-align:right;background:white}
+.oa-audit th {background:#eef3f9;color:#324b66;font-size:12px;white-space:nowrap}
+.oa-audit td {border-top:1px solid var(--border)}
+.oa-audit tr:hover td {background:#f8fbff}
+.oa-audit td small {display:block;margin-top:3px;max-width:250px;overflow-wrap:anywhere}
+.oa-audit bdi {white-space:nowrap;font-variant-numeric:tabular-nums}
+.oa-audit .oa-tag,.oa-audit .oa-links span {display:inline-block;border-radius:6px;padding:3px 8px;font-size:12px;background:#eaf3ff;color:#18518a}
+.oa-audit .oa-tag.reverse {color:#6333a3;background:#f2ebff}
+.oa-audit .oa-tag.edit {color:#8d4c04;background:#fff2d9}
+.oa-audit .oa-tag.cancel {color:#952837;background:#ffe9ec}
+.oa-audit .oa-value {font-size:15px;font-weight:700;color:#617187}
+.oa-audit .up {color:#b4233d}
+.oa-audit .down {color:#087452}
+.oa-audit nav {justify-content:center;margin-top:14px}
+.oa-audit dialog {width:min(740px,94vw);max-height:86vh;border:none;padding:22px;border-radius:14px;color:var(--ink);box-shadow:0 24px 90px #0f234644}
+.oa-audit dialog::backdrop {background:#10294388}
+.oa-audit dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;background:#f5f8fc;border-radius:10px;padding:14px}
+.oa-audit dd {margin:0;font-weight:600;overflow-wrap:anywhere}
+.oa-audit dialog td {overflow-wrap:anywhere;white-space:pre-line}
+.oa-audit dialog table {table-layout:fixed}
+@container (max-width:760px) {
+    .oa-audit .oa-stats {grid-template-columns:repeat(3,minmax(0,1fr))}
+    .oa-audit .oa-form,.oa-audit details>div {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .oa-audit .oa-results table {min-width:680px}
+}
+@container (max-width:450px) {
+    .oa-audit .oa-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .oa-audit .oa-form label {grid-column:1/-1}
+}

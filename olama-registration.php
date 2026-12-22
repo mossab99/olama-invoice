@@ -134,6 +134,7 @@ function olama_reg_init() {
 
     // ── Load admin ───────────────────────────────────────────────────────────
     if ( is_admin() ) {
+        require_once OLAMA_REG_PATH . 'includes/class-reg-customer-audit.php';
         require_once OLAMA_REG_PATH . 'admin/class-reg-ajax.php';
         require_once OLAMA_REG_PATH . 'admin/class-reg-family-table.php';
         require_once OLAMA_REG_PATH . 'admin/class-reg-student-table.php';

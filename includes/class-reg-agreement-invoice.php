@@ -82,7 +82,7 @@ class Olama_Reg_Agreement_Invoice {
         return $schedule;
     }
 
-    public static function save_due_schedule( int $agreement_id, array $lines, int $invoice_id = 0, bool $skip_lock_check = false ): bool|\WP_Error {
+    public static function save_due_schedule( int $agreement_id, array $lines, int $invoice_id = 0, bool $skip_lock_check = false, int $amendment_id = 0 ): bool|\WP_Error {
         global $wpdb;
 
         $agreement = Olama_Reg_Agreement::get( $agreement_id );
@@ -106,7 +106,7 @@ class Olama_Reg_Agreement_Invoice {
                 return self::redistribute_unpaid_balance(
                     $agreement_id,
                     $requested_dates ? min( $requested_dates ) : current_time( 'Y-m-d' ),
-                    count( $lines )
+                    count( $lines ), $amendment_id
                 );
             }
         }
@@ -193,6 +193,7 @@ class Olama_Reg_Agreement_Invoice {
             );
         }
 
+        $previous_schedule = self::get_due_schedule( $agreement_id );
         $owns_transaction = self::begin_atomic( 'olama_due_schedule' );
         $history = $wpdb->get_var( $wpdb->prepare(
             "SELECT inst.id FROM " . self::t( 'olama_invoice_installments' ) . " inst
@@ -225,12 +226,13 @@ class Olama_Reg_Agreement_Invoice {
             }
         }
 
+        self::audit_schedule( $agreement_id, $previous_schedule, $amendment_id );
         self::commit_atomic( $owns_transaction, 'olama_due_schedule' );
 
         return true;
     }
 
-    public static function generate_default_due_schedule( int $agreement_id, int $count = 0, bool $skip_lock_check = false ): bool|\WP_Error {
+    public static function generate_default_due_schedule( int $agreement_id, int $count = 0, bool $skip_lock_check = false, int $amendment_id = 0 ): bool|\WP_Error {
         $agreement = Olama_Reg_Agreement::get( $agreement_id );
         if ( ! $agreement ) {
             return new \WP_Error( 'not_found', __( 'العقد غير موجود.', 'olama-registration' ) );
@@ -246,7 +248,7 @@ class Olama_Reg_Agreement_Invoice {
             return self::redistribute_unpaid_balance(
                 $agreement_id,
                 current_time( 'Y-m-d' ),
-                $count
+                $count, $amendment_id
             );
         }
 
@@ -299,7 +301,7 @@ class Olama_Reg_Agreement_Invoice {
             ];
         }
 
-        return self::save_due_schedule( $agreement_id, $lines, 0, $skip_lock_check );
+        return self::save_due_schedule( $agreement_id, $lines, 0, $skip_lock_check, $amendment_id );
     }
 
     /**
@@ -312,7 +314,8 @@ class Olama_Reg_Agreement_Invoice {
     public static function redistribute_unpaid_balance(
         int $agreement_id,
         string $effective_date = '',
-        int $total_installments = 0
+        int $total_installments = 0,
+        int $amendment_id = 0
     ): bool|\WP_Error {
         global $wpdb;
 
@@ -326,7 +329,7 @@ class Olama_Reg_Agreement_Invoice {
             return self::generate_default_due_schedule(
                 $agreement_id,
                 $total_installments > 0 ? $total_installments : self::DEFAULT_INSTALLMENTS,
-                true
+                true, $amendment_id
             );
         }
 
@@ -510,7 +513,21 @@ class Olama_Reg_Agreement_Invoice {
             }
         }
 
+        self::audit_schedule( $agreement_id, $schedule, $amendment_id );
         return true;
+    }
+
+    private static function audit_schedule( int $agreement_id, array $before, int $amendment_id ): void {
+        $after = self::get_due_schedule( $agreement_id );
+        if ( $amendment_id ) {
+            Olama_Reg_Agreement_Amendment::log_schedule( $amendment_id, $before, $after );
+            return;
+        }
+        if ( $before == $after || ! is_callable( [ Olama_Reg_Agreement::class, 'log_audit' ] ) ) return;
+        Olama_Reg_Agreement::log_audit(
+            $agreement_id, $before ? 'schedule_updated' : 'schedule_created',
+            (object) [ 'installments' => $before ], (object) [ 'installments' => $after ]
+        );
     }
 
     public static function validate_completion( int $agreement_id ): true|\WP_Error {

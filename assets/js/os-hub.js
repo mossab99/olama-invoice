@@ -637,6 +637,9 @@
                     }
 
                     $content.html(response.data.html);
+                    if (tileId === 'history') {
+                        window.OlamaAudit.mount($content.find('.oa-audit')[0], response.data.meta);
+                    }
                     if (!extraData) {
                         $content.data('loaded', true);
                     }
@@ -2077,68 +2080,6 @@
                     }
                 })
                 .always(() => { $btn.prop('disabled', false); $loading.hide(); });
-        });
-
-        // Audit log (History) filters, sorting, and pagination handlers
-        $(document).on('click', '#history-filter-apply-btn', function () {
-            var $panel = $('#os-hub-tile-panel-history');
-            var $btn = $('#os-hub-tile-btn-history');
-            
-            var extraData = {
-                search:           $('#history-filter-search').val(),
-                date_from:        $('#history-filter-date-from').val(),
-                date_to:          $('#history-filter-date-to').val(),
-                amount:           $('#history-filter-amount').val(),
-                service_type:     $('#history-filter-service-type').val(),
-                agreement_nature: $('#history-filter-agreement-nature').val(),
-                orderby:          $('#history-filter-orderby').val(),
-                order:            $('#history-sort-toggle-btn').data('order') || 'desc',
-                paged:            1
-            };
-            
-            TileManager.open('history', $btn, $panel, extraData);
-        });
-
-        $(document).on('click', '#history-sort-toggle-btn', function () {
-            var currentOrder = $(this).data('order') || 'desc';
-            var newOrder = (currentOrder === 'desc') ? 'asc' : 'desc';
-            $(this).data('order', newOrder);
-            
-            // Re-trigger apply
-            $('#history-filter-apply-btn').trigger('click');
-        });
-
-        $(document).on('click', '#history-header-date', function () {
-            var nextOrder = $(this).data('order') || 'desc';
-            
-            // Force orderby to date
-            $('#history-filter-orderby').val('date');
-            
-            // Update sort toggle btn order data attribute
-            $('#history-sort-toggle-btn').data('order', nextOrder);
-            
-            // Re-trigger apply
-            $('#history-filter-apply-btn').trigger('click');
-        });
-
-        $(document).on('click', '.history-paged-btn', function () {
-            var page = $(this).data('page');
-            var $panel = $('#os-hub-tile-panel-history');
-            var $btn = $('#os-hub-tile-btn-history');
-            
-            var extraData = {
-                search:           $('#history-filter-search').val(),
-                date_from:        $('#history-filter-date-from').val(),
-                date_to:          $('#history-filter-date-to').val(),
-                amount:           $('#history-filter-amount').val(),
-                service_type:     $('#history-filter-service-type').val(),
-                agreement_nature: $('#history-filter-agreement-nature').val(),
-                orderby:          $('#history-filter-orderby').val(),
-                order:            $('#history-sort-toggle-btn').data('order') || 'desc',
-                paged:            page
-            };
-            
-            TileManager.open('history', $btn, $panel, extraData);
         });
 
         // Phase 6: Preload customer/family if passed in URL

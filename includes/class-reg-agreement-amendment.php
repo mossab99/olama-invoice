@@ -314,6 +314,9 @@ class Olama_Reg_Agreement_Amendment {
                 if ( ! $wpdb->update( self::t( 'olama_agreement_fees' ), $changes, [ 'id' => $fee->id ] ) ) {
                     return new \WP_Error( 'fee_failed', __( 'تعذر تحديث الرسم.', 'olama-registration' ) );
                 }
+                if ( $cancel_fee && is_callable( [ Olama_Reg_Agreement::class, 'log_audit' ] ) ) {
+                    Olama_Reg_Agreement::log_audit( $agreement_id, 'fee_cancelled', $fee, (object) array_merge( (array) $fee, $changes ) );
+                }
             } else {
                 $first_child_id = $wpdb->get_var( $wpdb->prepare(
                     "SELECT child_id FROM " . $wpdb->prefix . "olama_agreement_fees WHERE agreement_id = %d AND child_id IS NOT NULL AND child_id != '' LIMIT 1",
@@ -354,18 +357,11 @@ class Olama_Reg_Agreement_Amendment {
         if ( class_exists( 'Olama_Reg_Agreement_Invoice' ) ) {
             $redistributed = Olama_Reg_Agreement_Invoice::redistribute_unpaid_balance(
                 (int) $amendment->agreement_id,
-                (string) $amendment->effective_date
+                (string) $amendment->effective_date, 0, $amendment_id
             );
             if ( is_wp_error( $redistributed ) ) {
                 return $redistributed;
             }
-
-            self::write_audit(
-                'agreement_installments_rescheduled',
-                $amendment_id,
-                null,
-                Olama_Reg_Agreement_Invoice::get_due_schedule( (int) $amendment->agreement_id )
-            );
         }
 
         $updates = [
@@ -422,12 +418,11 @@ class Olama_Reg_Agreement_Amendment {
             return new \WP_Error( 'missing_invoice_module', __( 'وحدة فواتير العقود غير محملة.', 'olama-registration' ) );
         }
 
-        $result = Olama_Reg_Agreement_Invoice::save_due_schedule( (int) $amendment->agreement_id, $schedule, (int) $amendment->invoice_id );
+        $result = Olama_Reg_Agreement_Invoice::save_due_schedule( (int) $amendment->agreement_id, $schedule, (int) $amendment->invoice_id, false, $amendment_id );
         if ( is_wp_error( $result ) ) {
             return $result;
         }
 
-        self::write_audit( 'agreement_installments_rescheduled', $amendment_id, null, $schedule );
         return true;
     }
 
@@ -568,6 +563,10 @@ class Olama_Reg_Agreement_Amendment {
 
         self::write_audit( $audit_action, $amendment_id, $before, self::get( $amendment_id ) );
         return true;
+    }
+
+    public static function log_schedule( int $amendment_id, array $before, array $after ): void {
+        self::write_audit( 'agreement_installments_rescheduled', $amendment_id, $before, $after );
     }
 
     private static function write_audit( string $action, int $entity_id, mixed $before, mixed $after ): void {

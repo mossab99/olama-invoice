@@ -12,6 +12,19 @@ class Olama_Reg_Settlement {
         return $wpdb->prefix . 'olama_settlement_receipts';
     }
 
+    private static function log_change( int $id, string $action, ?object $before ): bool {
+        global $wpdb;
+        $after = self::get_receipt( $id );
+        return $after && false !== $wpdb->insert( $wpdb->prefix . 'olama_billing_audit', [
+            'entity_type'  => 'settlement',
+            'entity_id'    => $id,
+            'actor_id'     => get_current_user_id(),
+            'action'       => $action,
+            'before_state' => $before ? wp_json_encode( $before ) : null,
+            'after_state'  => wp_json_encode( $after ),
+        ] );
+    }
+
     /**
      * Create a new Settlement Receipt
      *
@@ -65,13 +78,16 @@ class Olama_Reg_Settlement {
             $format[] = '%f';
         }
 
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) return new WP_Error( 'db_error', $wpdb->last_error );
         $inserted = $wpdb->insert( $table, $insert_data, $format );
+        $id = (int) $wpdb->insert_id;
 
-        if ( ! $inserted ) {
+        if ( ! $inserted || ! self::log_change( $id, 'settlement_created', null ) || false === $wpdb->query( 'COMMIT' ) ) {
+            $wpdb->query( 'ROLLBACK' );
             return new WP_Error( 'db_error', __( 'Could not insert settlement receipt.', 'olama-registration' ) );
         }
 
-        return $wpdb->insert_id;
+        return $id;
     }
 
     /**
@@ -120,9 +136,11 @@ class Olama_Reg_Settlement {
             $format[] = '%s';
         }
 
-        $updated = $wpdb->update( $table, $update_data, [ 'id' => $id ], $format, [ '%d' ] );
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) return new WP_Error( 'db_error', $wpdb->last_error );
+        $updated = $wpdb->update( $table, $update_data, [ 'id' => $id, 'status' => 'pending_settlement' ], $format, [ '%d', '%s' ] );
 
-        if ( $updated === false ) {
+        if ( ! $updated || ! self::log_change( $id, 'settlement_settled', $receipt ) || false === $wpdb->query( 'COMMIT' ) ) {
+            $wpdb->query( 'ROLLBACK' );
             return new WP_Error( 'db_error', __( 'Could not update receipt.', 'olama-registration' ) );
         }
 
@@ -150,6 +168,7 @@ class Olama_Reg_Settlement {
 
         $current_user_id = get_current_user_id();
 
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) return new WP_Error( 'db_error', $wpdb->last_error );
         $updated = $wpdb->update(
             $table,
             [
@@ -157,12 +176,13 @@ class Olama_Reg_Settlement {
                 'cancelled_by' => $current_user_id,
                 'updated_by'   => $current_user_id,
             ],
-            [ 'id' => $id ],
+            [ 'id' => $id, 'status' => 'pending_settlement' ],
             [ '%s', '%d', '%d' ],
-            [ '%d' ]
+            [ '%d', '%s' ]
         );
 
-        if ( $updated === false ) {
+        if ( ! $updated || ! self::log_change( $id, 'settlement_cancelled', $receipt ) || false === $wpdb->query( 'COMMIT' ) ) {
+            $wpdb->query( 'ROLLBACK' );
             return new WP_Error( 'db_error', __( 'Could not cancel receipt.', 'olama-registration' ) );
         }
 
