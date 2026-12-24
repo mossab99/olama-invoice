@@ -104,7 +104,7 @@ class Olama_Reg_Payment_Policy {
     }
 
     public static function can_open_cash_session( ?int $account_id, ?int $cashier_id ): true|\WP_Error {
-        if ( ! self::current_user_can_any( [ 'olama_open_cash_session' ] ) ) {
+        if ( $cashier_id !== get_current_user_id() || ! self::current_user_can_any( [ 'olama_open_cash_session' ] ) ) {
             return new \WP_Error( 'unauthorized_cash_session_action', __( 'You are not allowed to open cash sessions.', 'olama-registration' ) );
         }
 
@@ -114,7 +114,7 @@ class Olama_Reg_Payment_Policy {
     public static function validate_references( array $data ): true|\WP_Error {
         foreach ( ['reference','check_no','cheque_no','transfer_reference','transaction_id','gateway_reference','external_reference'] as $key ) {
             if ( ! isset( $data[$key] ) ) continue;
-            if ( ! is_scalar( $data[$key] ) || stripos( trim( sanitize_text_field( (string) $data[$key] ) ), 'REVERSAL-' ) === 0 ) {
+            if ( ! is_scalar( $data[$key] ) || preg_match( '/^REVERSAL-/i', preg_replace( '/[\s\p{Z}]+/u', '', sanitize_text_field( (string) $data[$key] ) ) ) ) {
                 return new \WP_Error( 'reserved_reference', 'المرجع REVERSAL- محجوز لعمليات العكس.' );
             }
         }

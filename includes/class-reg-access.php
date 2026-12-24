@@ -93,6 +93,7 @@ class Olama_Reg_Access {
                     'label'      => __( 'Financial reports', 'olama-registration' ),
                     'capability' => 'olama_manage_registration_reports',
                     'actions'    => [
+                        self::action( 'close_financial_year', __( 'Close financial year', 'olama-registration' ), 'olama_close_financial_year' ),
                         self::action( 'cash_reports', __( 'View cash reports', 'olama-registration' ), 'olama_view_cash_reports' ),
                     ],
                 ],

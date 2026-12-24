@@ -59,3 +59,5 @@ foreach (['olama_manage_financial_settings','olama_correct_payment_method','olam
     if ($module['default_grant'] || !in_array($cap,$registered,true)) throw new Exception($cap);
 }
 echo "PASS dedicated capabilities registered without automatic role grants\n";
+
+if (!in_array('olama_close_financial_year',$registered,true)) throw new Exception('missing close year capability');
