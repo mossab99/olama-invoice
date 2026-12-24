@@ -105,11 +105,16 @@ class Olama_Reg_Billing_Invoice
         if (!$year_id) {
             return new \WP_Error('missing_year', __('Academic year is required.', 'olama-registration'));
         }
-        $year_allowed = Olama_Reg_Academic_Year_Context::assert_writable($year_id);
+        $year_allowed = Olama_Reg_Fiscal_Year::guard('year', $year_id, (string) ($data['issue_date'] ?? current_time('Y-m-d')));
         if (is_wp_error($year_allowed)) {
             return $year_allowed;
         }
 
+        $linked = absint($data['linked_agreement_id'] ?? 0);
+        if ($linked) {
+            $allowed = Olama_Reg_Fiscal_Year::guard('agreement',$linked);
+            if (is_wp_error($allowed)) return $allowed;
+        }
         $issue_date = self::sanitize_date($data['issue_date'] ?? date('Y-m-d'));
         if (!$issue_date)
             $issue_date = date('Y-m-d');
@@ -359,6 +364,9 @@ class Olama_Reg_Billing_Invoice
      */
     public static function update(int $id, array $data, int $agreement_id = 0): bool|\WP_Error
     {
+        $period = Olama_Reg_Fiscal_Year::guard( 'invoice', $id, (string) ( $data['issue_date'] ?? '' ) );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $before = self::get_invoice($id);
@@ -539,7 +547,7 @@ class Olama_Reg_Billing_Invoice
             $id
         )) ?: [];
 
-        if (self::needs_payment_sync($inv)) {
+        if (self::needs_payment_sync($inv) && !is_wp_error(Olama_Reg_Fiscal_Year::guard('invoice', $id))) {
             self::recalculate_totals($id);
             if (!empty($inv->installments)) {
                 Olama_Reg_Billing_Payment::reallocate_all_installments($id);
@@ -702,6 +710,9 @@ class Olama_Reg_Billing_Invoice
      */
     public static function set_status(int $id, string $status): bool
     {
+        $period = Olama_Reg_Fiscal_Year::guard( 'invoice', $id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
 
         $before = self::get_invoice($id);
@@ -740,6 +751,9 @@ class Olama_Reg_Billing_Invoice
      */
     public static function cancel(int $id, int $agreement_id = 0): bool|\WP_Error
     {
+        $period = Olama_Reg_Fiscal_Year::guard( 'invoice', $id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $owns = self::begin_atomic('olama_invoice_cancel');
@@ -818,6 +832,8 @@ class Olama_Reg_Billing_Invoice
         if (!$inv)
             return false;
 
+        $period = Olama_Reg_Fiscal_Year::posting();
+        if (is_wp_error($period) || !Olama_Reg_Fiscal_Year::collectible((int)$inv->academic_year_id,$period)) return false;
         // Sum line items
         $subtotal = (float) $wpdb->get_var($wpdb->prepare(
             "SELECT COALESCE(SUM(line_total), 0) FROM " . self::t('olama_invoice_items') . " WHERE invoice_id = %d",
@@ -827,6 +843,11 @@ class Olama_Reg_Billing_Invoice
         if ($wpdb->last_error) return false;
         $discount = (float) $inv->discount;
         $total = max(0.0, $subtotal - $discount);
+        // A later receipt may update outstanding amounts only. Keep the original invoice value.
+        if ((int)$inv->academic_year_id !== $period) {
+            $subtotal = (float)$inv->subtotal;
+            $total = (float)$inv->total;
+        }
         $adjustment_totals = self::get_adjustment_totals($id);
         if ($wpdb->last_error) return false;
         $effective_total = max(0.0, $total + $adjustment_totals['debit'] - $adjustment_totals['credit']);
@@ -879,6 +900,9 @@ class Olama_Reg_Billing_Invoice
      */
     public static function generate_installments(int $id, int $count = 0): bool
     {
+        $period = Olama_Reg_Fiscal_Year::guard( 'invoice', $id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
 
         $inv = $wpdb->get_row($wpdb->prepare(
@@ -1120,6 +1144,9 @@ class Olama_Reg_Billing_Invoice
     // The invoice row is the common lock for payments, reversals and notes.
     private static function change_adjustment(int $invoice_id, callable $operation): int|bool|\WP_Error
     {
+        $period = Olama_Reg_Fiscal_Year::guard( 'invoice', $invoice_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
         $owns = self::begin_atomic('olama_note');
         try {
@@ -1180,6 +1207,7 @@ class Olama_Reg_Billing_Invoice
 
         $before = $invoice;
         $result = $wpdb->insert(self::t('olama_invoice_adjustments'), [
+            'posting_year_id' => (int) $invoice->academic_year_id,
             'adjustment_no' => self::generate_adjustment_number($type),
             'invoice_id' => $invoice_id,
             'type' => $type,
@@ -1393,6 +1421,7 @@ class Olama_Reg_Billing_Invoice
         global $wpdb;
 
         $wpdb->insert(self::t('olama_billing_audit'), [
+            'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
             'entity_type' => sanitize_text_field($entity_type),
             'entity_id' => $entity_id,
             'action' => sanitize_text_field($action),

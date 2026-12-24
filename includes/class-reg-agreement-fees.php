@@ -13,6 +13,9 @@ class Olama_Reg_Agreement_Fees {
      * Add a fee row
      */
     public static function add( int $agreement_id, array $data, bool $skip_lock_check = false ): int|false {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_fees';
 
@@ -75,6 +78,9 @@ class Olama_Reg_Agreement_Fees {
      * Update a fee row
      */
     public static function update( int $fee_id, array $data ): bool {
+        $period = Olama_Reg_Fiscal_Year::guard( 'fee', $fee_id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_fees';
 
@@ -133,6 +139,9 @@ class Olama_Reg_Agreement_Fees {
      * Delete a fee row
      */
     public static function delete( int $fee_id ): bool {
+        $period = Olama_Reg_Fiscal_Year::guard( 'fee', $fee_id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_fees';
 
@@ -186,6 +195,10 @@ class Olama_Reg_Agreement_Fees {
      * Mark fee as invoiced
      */
     public static function mark_invoiced( int $fee_id, int $invoice_id ): bool {
+        if (is_wp_error(Olama_Reg_Fiscal_Year::guard('invoice',$invoice_id))) return false;
+        $period = Olama_Reg_Fiscal_Year::guard( 'fee', $fee_id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_fees';
         return false !== $wpdb->update( $table, [
@@ -198,6 +211,7 @@ class Olama_Reg_Agreement_Fees {
      * Mark fee as paid (hooked from payment system eventually)
      */
     public static function mark_paid( int $fee_id ): void {
+        if (is_wp_error(Olama_Reg_Fiscal_Year::guard('fee',$fee_id))) return;
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_fees';
         $wpdb->update( $table, [ 'paid_status' => 'paid' ], [ 'id' => $fee_id ] );
@@ -315,6 +329,9 @@ class Olama_Reg_Agreement_Fees {
      * Apply fees from a billing fee template
      */
     public static function apply_template_fees( int $agreement_id, int $template_id ): bool {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return false;
+
         if ( class_exists( 'Olama_Reg_Agreement_Policy' ) && is_wp_error( Olama_Reg_Agreement_Policy::can_edit_financial_fields( $agreement_id ) ) ) {
             return false;
         }
@@ -370,6 +387,9 @@ class Olama_Reg_Agreement_Fees {
      * Safe fee item cancellation workflow (accounting-aware)
      */
     public static function cancel_fee_item( int $agreement_id, int $fee_id, array $args ): array|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $fee = self::get( $fee_id );

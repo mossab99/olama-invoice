@@ -81,6 +81,12 @@ class Olama_Reg_Billing_Payment {
             return $payment_date;
         }
 
+        $period = Olama_Reg_Fiscal_Year::posting( $payment_date );
+        if ( is_wp_error( $period ) ) return $period;
+        if ( ! Olama_Reg_Fiscal_Year::collectible( (int) $invoice->academic_year_id, $period ) ) {
+            return new \WP_Error( 'invalid_period', 'الفاتورة ليست من السنة المفتوحة أو السنوات السابقة.' );
+        }
+
         $valid_methods = [ 'cash', 'bank_transfer', 'cheque', 'online' ];
         $method = sanitize_text_field( $data['method'] ?? 'cash' );
         if ( ! in_array( $method, $valid_methods, true ) ) $method = 'cash';
@@ -118,7 +124,7 @@ class Olama_Reg_Billing_Payment {
         $cash_session_id = $method === 'cash' ? ( absint( $data['cash_session_id'] ?? 0 ) ?: null ) : null;
         if ( $method === 'cash' && $cash_session_id ) {
             $session = Olama_Reg_Cash_Session::get( $cash_session_id );
-            if ( ! $session || (string) $session->status !== 'open' ) {
+            if ( ! $session || (int)$session->posting_year_id !== $period || (string) $session->status !== 'open' ) {
                 return new \WP_Error( 'cash_session_not_open', __( 'Cash receipts can only be linked to an open cash session.', 'olama-registration' ) );
             }
             if ( (int) $session->account_id !== (int) $account_id ) {
@@ -183,6 +189,7 @@ class Olama_Reg_Billing_Payment {
 
         $payload['payment_no'] = self::generate_document_no( 'REC', 'payment_no' );
 
+        $payload['posting_year_id'] = $period;
         $result = $wpdb->insert( self::t( 'olama_payments' ), $payload );
 
         if ( ! $result ) {
@@ -250,6 +257,9 @@ class Olama_Reg_Billing_Payment {
      * Reverse a payment by inserting a negative counterpart and recalculating installments.
      */
     public static function reverse( int $id, string $notes = '' ): int|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::posting( current_time( 'Y-m-d' ) );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $payment = self::get_payment_row( $id );
@@ -271,6 +281,10 @@ class Olama_Reg_Billing_Payment {
             return new \WP_Error( 'already_reversed', __( 'السند معكوس مسبقاً.', 'olama-registration' ) );
         }
 
+        if ( (int) $payment->posting_year_id !== $period
+            && ( ! current_user_can( 'olama_reverse_payments' ) && ! current_user_can( 'manage_options' ) || trim( $notes ) === '' ) ) {
+            return new \WP_Error( 'prior_reversal', 'عكس سند من سنة سابقة يتطلب صلاحية العكس وتسجيل سبب التصحيح.' );
+        }
         $reversal_cash_session_id = null;
         if ( (string) $payment->method === 'cash' ) {
             $reversal_date = current_time( 'Y-m-d' );
@@ -346,6 +360,7 @@ class Olama_Reg_Billing_Payment {
 
         $payload['payment_no'] = self::generate_document_no( 'REC', 'payment_no' );
 
+        $payload['posting_year_id'] = $period;
         $result = $wpdb->insert( self::t( 'olama_payments' ), $payload );
         if ( ! $result ) {
             self::release_number_lock();
@@ -431,7 +446,7 @@ class Olama_Reg_Billing_Payment {
         $params      = [ $family_uid ];
         $year_clause = '';
         if ( $year_id > 0 ) {
-            $year_clause = ' AND i.academic_year_id = %d';
+            $year_clause = ' AND p.posting_year_id = %d';
             $params[]    = $year_id;
         }
 
@@ -838,6 +853,7 @@ class Olama_Reg_Billing_Payment {
         global $wpdb;
 
         $wpdb->insert( self::t( 'olama_billing_audit' ), [
+            'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
             'entity_type'  => sanitize_text_field( $entity_type ),
             'entity_id'    => $entity_id,
             'action'       => sanitize_text_field( $action ),

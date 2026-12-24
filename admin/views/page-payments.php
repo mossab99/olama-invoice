@@ -237,12 +237,17 @@ if ($action === 'print_receipt' && $payment_id) {
 }
 
 // ── REGULAR LIST VIEW ─────────────────────────────────────────────────────────
+$posting_year = absint($_GET['year_id'] ?? Olama_Reg_Fiscal_Year::active());
 $filter_method = sanitize_text_field($_GET['method'] ?? '');
 $search_q = sanitize_text_field($_GET['s'] ?? '');
 
 $where = "1=1";
 $params = [];
 
+if ($posting_year) {
+    $where .= ' AND p.posting_year_id=%d';
+    $params[] = $posting_year;
+}
 if ($filter_method) {
     $where .= " AND p.method = %s";
     $params[] = $filter_method;
@@ -319,6 +324,7 @@ $_pay_total = ! empty( $params )
     <!-- ── FILTERS BAR ─────────────────────────────────────────────── -->
     <div class="olama-reg-filter-bar">
         <form method="get" class="olama-reg-filter-form">
+            <?php Olama_Reg_Fiscal_Year::selector($posting_year); ?>
             <input type="hidden" name="page" value="olama-registration-payments">
 
             <div class="olama-reg-filter-group">

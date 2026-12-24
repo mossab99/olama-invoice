@@ -89,6 +89,7 @@ class Olama_Reg_Family_Financial_Summary {
         $summary = clone self::get_family_summary( $reference, $year );
         $uid = $summary->family_uid;
         $summary->incomplete = false;
+        $paid_year = $year ? $wpdb->prepare(' AND p.posting_year_id = %d', $year) : '';
         $scope = $wpdb->prepare(
             "i.family_uid = %s AND i.status NOT IN ('draft','cancelled') AND (%d = 0 OR i.academic_year_id = %d)",
             $uid, $year, $year
@@ -99,7 +100,7 @@ class Olama_Reg_Family_Financial_Summary {
                 (SELECT SUM(CASE WHEN a.type='credit' THEN -a.amount WHEN a.type='debit' THEN a.amount ELSE 0 END)
                  FROM {$wpdb->prefix}olama_invoice_adjustments a WHERE a.invoice_id=i.id AND a.status='issued') adjustment,
                 (SELECT SUM(p.amount) FROM {$wpdb->prefix}olama_payments p WHERE p.invoice_id=i.id
-                 AND p.family_uid=i.family_uid AND (p.status IS NULL OR p.status IN ('','posted','reversed'))) paid,
+                 AND p.family_uid=i.family_uid {$paid_year} AND (p.status IS NULL OR p.status IN ('','posted','reversed'))) paid,
                 (SELECT SUM(t.amount_due-t.amount_paid) FROM {$wpdb->prefix}olama_invoice_installments t
                  WHERE t.invoice_id=i.id AND t.status!='paid' AND t.due_date < CURDATE()) overdue,
                 (SELECT SUM(t.amount_due-t.amount_paid) FROM {$wpdb->prefix}olama_invoice_installments t
@@ -134,7 +135,7 @@ class Olama_Reg_Family_Financial_Summary {
                  FROM {$wpdb->prefix}olama_payment_allocations pa
                  JOIN {$wpdb->prefix}olama_invoices i ON i.id=pa.invoice_id
                  JOIN {$wpdb->prefix}olama_payments p ON p.id=pa.payment_id AND p.invoice_id=i.id
-                 WHERE {$scope} AND p.family_uid=i.family_uid AND pa.type IN ('normal','reversal')
+                 WHERE {$scope} {$paid_year} AND p.family_uid=i.family_uid AND pa.type IN ('normal','reversal')
                    AND (p.status IS NULL OR p.status IN ('','posted','reversed'))
                  GROUP BY i.id, pa.student_uid"
             );
@@ -219,11 +220,18 @@ class Olama_Reg_Family_Financial_Summary {
         $summary->students = array_values($students);
         $summary->net_billed = array_sum(array_column($sources,'total_invoiced'));
         $summary->total_paid = array_sum(array_column($sources,'total_paid'));
+        $summary->prior_collections = 0.0;
+        if ($year && $uid !== '') {
+            $debts = Olama_Reg_Fiscal_Year::debts($year,$uid);
+            $summary->previous_balance = round(array_sum(array_column($debts,'opening')),2);
+            $summary->prior_collections = round(array_sum(array_column(array_filter($debts,fn($r)=>$r['prior_year']),'collected')),2);
+            $summary->total_paid += $summary->prior_collections;
+        }
         $summary->net_adjustments = array_sum(array_column($sources,'adjustment'));
         $summary->snapshot_balance = (float) $summary->current_balance;
         $summary->current_balance = round($summary->net_billed - $summary->total_paid + $summary->previous_balance, 2);
-        $summary->overdue = array_sum(array_column($sources,'overdue')) + max(0, $summary->previous_balance);
-        $summary->due_now = $due + max(0, $summary->previous_balance);
+        $summary->overdue = array_sum(array_column($sources,'overdue')) + max(0, $summary->previous_balance - $summary->prior_collections);
+        $summary->due_now = $due + max(0, $summary->previous_balance - $summary->prior_collections);
         return $summary;
     }
 
@@ -434,26 +442,15 @@ class Olama_Reg_Family_Financial_Summary {
              WHERE p.family_uid = %s AND i.family_uid = p.family_uid
                AND (p.status IS NULL OR p.status = '' OR p.status IN ('posted', 'reversed'))
                AND i.status NOT IN ('draft','cancelled')
-               AND (%d = 0 OR i.academic_year_id = %d)",
+               AND (%d = 0 OR p.posting_year_id = %d)",
             $family_uid,
             $academic_year_id,
             $academic_year_id
         ) );
 
         // 5. Calculate total settlements (separate, not subtracted from balance)
-        $settlement_clause = '';
-        $settlement_params = [$family_uid];
-        if ( $academic_year_id > 0 ) {
-            $year_row = $wpdb->get_row( $wpdb->prepare(
-                "SELECT start_date, end_date FROM {$wpdb->prefix}olama_academic_years WHERE id = %d",
-                $academic_year_id
-            ) );
-            if ( $year_row ) {
-                $settlement_clause = " AND settlement_date BETWEEN %s AND %s";
-                $settlement_params[] = $year_row->start_date;
-                $settlement_params[] = $year_row->end_date;
-            }
-        }
+        $settlement_clause = $academic_year_id ? ' AND posting_year_id=%d' : '';
+        $settlement_params = $academic_year_id ? [$family_uid,$academic_year_id] : [$family_uid];
         $total_settlements = (float) $wpdb->get_var( $wpdb->prepare(
             "SELECT COALESCE(SUM(settled_amount), 0) FROM {$wpdb->prefix}olama_settlement_receipts
              WHERE family_id = %s AND status = 'settled'{$settlement_clause}",
@@ -480,14 +477,16 @@ class Olama_Reg_Family_Financial_Summary {
         $net_adjustments          = $total_debit_adjustments - $total_credit_adjustments;
 
         // 6.5 Calculate previous balance
-        $previous_balance = self::get_previous_balance( $family_uid, $academic_year_id );
+        $period_rows = $academic_year_id ? Olama_Reg_Fiscal_Year::debts($academic_year_id,$family_uid) : [];
+        $previous_balance = round(array_sum(array_column($period_rows,'opening')),2);
+        $remaining_prior = max(0,round(array_sum(array_column(array_filter($period_rows,fn($d)=>$d['prior_year']),'closing')),2));
 
         // 7. Calculate current balance
         $current_balance = $gross_invoiced + $net_adjustments - $total_paid + $previous_balance;
 
         // 8. Calculate due now & overdue
-        $due_now = self::get_due_now( $family_uid, $academic_year_id ) + $previous_balance;
-        $overdue = self::get_overdue( $family_uid, $academic_year_id ) + $previous_balance;
+        $due_now = self::get_due_now( $family_uid, $academic_year_id ) + $remaining_prior;
+        $overdue = self::get_overdue( $family_uid, $academic_year_id ) + $remaining_prior;
 
         // 9. Calculate unallocated payments
         $unallocated_payments = self::get_unallocated_payments( $family_uid, $academic_year_id );
@@ -590,83 +589,8 @@ class Olama_Reg_Family_Financial_Summary {
      * @return float
      */
     public static function get_previous_balance( string $family_uid, int $academic_year_id ): float {
-        global $wpdb;
-
-        if ( ! $academic_year_id ) {
-            return 0.0;
-        }
-
-        // Get start date of the current target year
-        $target_year = $wpdb->get_row( $wpdb->prepare(
-            "SELECT start_date FROM {$wpdb->prefix}olama_academic_years WHERE id = %d",
-            $academic_year_id
-        ) );
-
-        if ( ! $target_year ) {
-            return 0.0;
-        }
-
-        // Find all academic years with start_date < target start_date
-        $prior_years = $wpdb->get_col( $wpdb->prepare(
-            "SELECT id FROM {$wpdb->prefix}olama_academic_years WHERE start_date < %s",
-            $target_year->start_date
-        ) );
-
-        if ( empty( $prior_years ) ) {
-            return 0.0;
-        }
-
-        $previous_balance = 0.0;
-
-        foreach ( $prior_years as $prior_year_id ) {
-            $prior_year_id = (int) $prior_year_id;
-
-            // Compute the financial totals for this prior year specifically (non-cumulatively)
-            // 1. Gross invoiced for this prior year
-            $gross_invoiced = (float) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(total), 0) FROM {$wpdb->prefix}olama_invoices
-                 WHERE family_uid = %s AND status NOT IN ('draft', 'cancelled')
-                   AND academic_year_id = %d",
-                $family_uid,
-                $prior_year_id
-            ) );
-
-            // 2. Paid for this prior year
-            $total_paid = (float) $wpdb->get_var( $wpdb->prepare(
-                "SELECT COALESCE(SUM(p.amount), 0) FROM {$wpdb->prefix}olama_payments p
-                 INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = p.invoice_id
-                 WHERE p.family_uid = %s AND i.family_uid = p.family_uid
-                   AND (p.status IS NULL OR p.status = '' OR p.status IN ('posted', 'reversed'))
-                   AND i.status NOT IN ('draft','cancelled')
-                   AND i.academic_year_id = %d",
-                $family_uid,
-                $prior_year_id
-            ) );
-
-            // 3. Adjustments for this prior year
-            $adjustments_row = $wpdb->get_row( $wpdb->prepare(
-                "SELECT
-                    COALESCE(SUM(CASE WHEN ia.type = 'credit' THEN ia.amount ELSE 0 END), 0) AS credit_total,
-                    COALESCE(SUM(CASE WHEN ia.type = 'debit' THEN ia.amount ELSE 0 END), 0) AS debit_total
-                 FROM {$wpdb->prefix}olama_invoice_adjustments ia
-                 INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = ia.invoice_id
-                 WHERE i.family_uid = %s
-                   AND ia.status = 'issued'
-                   AND i.status NOT IN ('draft','cancelled')
-                   AND i.academic_year_id = %d",
-                $family_uid,
-                $prior_year_id
-            ) );
-            $total_credit = (float) ( $adjustments_row->credit_total ?? 0 );
-            $total_debit  = (float) ( $adjustments_row->debit_total ?? 0 );
-            $net_adjustments = $total_debit - $total_credit;
-
-            // Prior year specific balance
-            $prior_balance = $gross_invoiced + $net_adjustments - $total_paid;
-            $previous_balance += $prior_balance;
-        }
-
-        return $previous_balance;
+        if (!$academic_year_id || $family_uid === '') return 0.0;
+        return round(array_sum(array_column(Olama_Reg_Fiscal_Year::debts($academic_year_id, $family_uid), 'opening')),2);
     }
 
     /**

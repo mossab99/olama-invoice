@@ -60,6 +60,11 @@ class Olama_Reg_Billing_Reports {
             $row = $wpdb->get_row( $query );
         }
 
+        if ($year_id && $row) {
+            $fiscal = Olama_Reg_Fiscal_Year::summary($year_id,false);
+            $row->total_collected = $fiscal['collected'];
+            $row->total_receivables = $fiscal['closing'];
+        }
         $aging = self::get_aging_receivables( $year_id );
 
         return [
@@ -83,7 +88,7 @@ class Olama_Reg_Billing_Reports {
 
 		if ( $year_id > 0 ) {
 			$join = " LEFT JOIN " . self::t( 'olama_invoices' ) . " i ON i.id = p.invoice_id";
-			$where .= " AND i.academic_year_id = %d";
+			$where .= " AND p.posting_year_id = %d";
 			$params[] = $year_id;
 		}
 
@@ -125,7 +130,7 @@ class Olama_Reg_Billing_Reports {
 
 		if ( $year_id > 0 ) {
 			$join .= " LEFT JOIN " . self::t( 'olama_invoices' ) . " i ON i.id = p.invoice_id";
-			$where .= " AND i.academic_year_id = %d";
+			$where .= " AND p.posting_year_id = %d";
 			$params[] = $year_id;
 		}
 
@@ -290,7 +295,7 @@ class Olama_Reg_Billing_Reports {
         $params = [];
 
         if ( $year_id > 0 ) {
-            $where[]  = "i.academic_year_id = %d";
+            $where[] = ($filters['basis'] ?? 'posting') === 'document' ? 'i.academic_year_id = %d' : 'p.posting_year_id = %d';
             $params[] = $year_id;
         }
         if ( $date_from ) {
@@ -329,7 +334,7 @@ class Olama_Reg_Billing_Reports {
                 cs.session_no,
                 i.invoice_number,
                 i.student_uid,
-                i.academic_year_id,
+                i.academic_year_id, p.posting_year_id,
                 COALESCE(s.student_name, ec.child_name, f.sponsor_full_name, f.father_name, f.mother_name, c.customer_name, p.family_uid) AS student_name,
                 COALESCE(i.student_uid, ec.child_uid, p.family_uid) AS student_identifier,
                 u.display_name AS received_by_name
@@ -411,8 +416,13 @@ class Olama_Reg_Billing_Reports {
         $date_from  = self::sanitize_report_date( $filters['date_from'] ?? '' );
         $date_to    = self::sanitize_report_date( $filters['date_to'] ?? '' );
 
-        $where = [ '1=1' ];
+        $year = absint($filters['year_id'] ?? 0);
+        $where = [ "m.status='posted'" ];
         $params = [];
+        if ($year) {
+            $where[] = 'm.posting_year_id=%d';
+            $params[] = $year;
+        }
         if ( $account_id > 0 ) {
             $where[] = 'm.account_id = %d';
             $params[] = $account_id;
@@ -446,17 +456,21 @@ class Olama_Reg_Billing_Reports {
 
         $running = [];
         $opening_by_account = [];
-        if ( $date_from ) {
-            $opening_where  = [ 'm.movement_date < %s' ];
-            $opening_params = [ $date_from ];
-            if ( $account_id > 0 ) {
-                $opening_where[]  = 'a.id = %d';
-                $opening_params[] = $account_id;
+        if ($year) {
+            foreach (Olama_Reg_Fiscal_Year::accounts($year) as $account) {
+                $opening_by_account[$account['id']] = (float)$account['opening'];
             }
-
+        }
+        if ( $date_from ) {
+            $opening_where = [ "m.status='posted'", 'm.movement_date < %s' ];
+            $opening_params = [ $date_from ];
+            if ($year) {
+                $opening_where[] = 'm.posting_year_id=%d';
+                $opening_params[] = $year;
+            }
             $opening_sql = "SELECT
                     a.id AS account_id,
-                    (COALESCE(a.opening_balance, 0) + COALESCE(SUM(CASE WHEN m.direction = 'out' THEN -1 * m.amount ELSE m.amount END), 0)) AS opening_balance
+                    (IF({$year}=0,COALESCE(a.opening_balance, 0),0) + COALESCE(SUM(CASE WHEN m.direction = 'out' THEN -1 * m.amount ELSE m.amount END), 0)) AS opening_balance
                 FROM " . self::t( 'olama_financial_accounts' ) . " a
                 LEFT JOIN " . self::t( 'olama_cash_bank_movements' ) . " m
                     ON m.account_id = a.id AND " . implode( ' AND ', $opening_where ) . "
@@ -464,7 +478,7 @@ class Olama_Reg_Billing_Reports {
 
             $opening_rows = $wpdb->get_results( $wpdb->prepare( $opening_sql, ...$opening_params ) ) ?: [];
             foreach ( $opening_rows as $opening_row ) {
-                $opening_by_account[ (int) $opening_row->account_id ] = (float) $opening_row->opening_balance;
+                $opening_by_account[$opening_row->account_id] = ($opening_by_account[$opening_row->account_id] ?? 0) + (float)$opening_row->opening_balance;
             }
         }
 
@@ -503,6 +517,10 @@ class Olama_Reg_Billing_Reports {
 
         $where = [ '1=1' ];
         $params = [];
+        if (!empty($filters['year_id'])) {
+            $where[] = ($filters['basis'] ?? 'posting') === 'document' ? 'i.academic_year_id = %d' : 'p.posting_year_id = %d';
+            $params[] = absint($filters['year_id']);
+        }
         if ( $date_from ) {
             $where[] = 'p.payment_date >= %s';
             $params[] = $date_from;
@@ -549,6 +567,10 @@ class Olama_Reg_Billing_Reports {
 
         $where = [ '1=1' ];
         $params = [];
+        if (!empty($filters['year_id'])) {
+            $where[] = ($filters['basis'] ?? 'posting') === 'document' ? 'i.academic_year_id = %d' : 'p.posting_year_id = %d';
+            $params[] = absint($filters['year_id']);
+        }
         if ( $date_from ) {
             $where[] = 'pa.allocation_date >= %s';
             $params[] = $date_from;
@@ -581,6 +603,10 @@ class Olama_Reg_Billing_Reports {
         $status = sanitize_key( $filters['status'] ?? '' );
         $where = [ '1=1' ];
         $params = [];
+        if (!empty($filters['year_id'])) {
+            $where[] = ($filters['basis'] ?? 'posting') === 'document' ? 'i.academic_year_id = %d' : 'p.posting_year_id = %d';
+            $params[] = absint($filters['year_id']);
+        }
         if ( $status !== '' ) {
             $where[] = 'c.status = %s';
             $params[] = $status;
@@ -683,16 +709,27 @@ class Olama_Reg_Billing_Reports {
             ? $wpdb->prepare( ' AND i.academic_year_id = %d', $year_id )
             : '';
 
-        $agreement_scope = "SELECT
-                a.payer_id AS family_ref,
-                MAX(NULLIF(a.oracle_family_id, '')) AS oracle_family_id
-            FROM " . self::t( 'olama_agreements' ) . " a
-            WHERE a.payer_type = 'family'
-              AND a.payer_id IS NOT NULL
-              AND a.payer_id <> ''
-              AND COALESCE(a.status, '') <> 'cancelled'
-              {$agreement_year}
-            GROUP BY a.payer_id";
+        $posting_year = str_replace('i.academic_year_id','p.posting_year_id',$invoice_year);
+        $opening = [];
+        if ($year_id) {
+            foreach (Olama_Reg_Fiscal_Year::debts($year_id) as $d) {
+                $ref = $d['oracle_family_id'] ?: $d['family_uid'];
+                if ($ref) $opening[$ref] = ($opening[$ref] ?? 0) + $d['opening'];
+            }
+        }
+        $prior_scope = $year_id ? " AND i.academic_year_id IN (
+            SELECT y.id FROM {$wpdb->prefix}olama_academic_years y
+            JOIN {$wpdb->prefix}olama_academic_years t ON t.id=$year_id WHERE y.start_date<=t.start_date)" : '';
+        $agreement_scope = "SELECT COALESCE(NULLIF(a.oracle_family_id,''),a.payer_id) AS family_ref,
+                COALESCE(NULLIF(a.oracle_family_id,''),a.payer_id) AS oracle_family_id
+            FROM " . self::t('olama_agreements') . " a
+            WHERE a.payer_type='family' AND a.payer_id IS NOT NULL AND a.payer_id<>''
+              AND COALESCE(a.status,'')<>'cancelled' {$agreement_year}
+            UNION
+            SELECT COALESCE(NULLIF(i.oracle_family_id,''),i.family_uid),COALESCE(NULLIF(i.oracle_family_id,''),i.family_uid)
+            FROM " . self::t('olama_invoices') . " i
+            WHERE i.status NOT IN ('draft','cancelled') AND i.payer_type='family'
+              AND COALESCE(NULLIF(i.oracle_family_id,''),i.family_uid)<>'' {$prior_scope}";
 
         $invoice_totals = "SELECT
                 COALESCE(NULLIF(i.oracle_family_id, ''), i.family_uid) AS family_ref,
@@ -726,7 +763,7 @@ class Olama_Reg_Billing_Reports {
             INNER JOIN " . self::t( 'olama_invoices' ) . " i ON i.id = p.invoice_id
             WHERE i.status NOT IN ('draft', 'cancelled')
               AND (p.status IS NULL OR p.status = '' OR p.status IN ('posted', 'reversed'))
-              {$invoice_year}
+              {$posting_year}
             GROUP BY COALESCE(NULLIF(i.oracle_family_id, ''), i.family_uid)";
 
         $search_sql    = '';
@@ -794,7 +831,8 @@ class Olama_Reg_Billing_Reports {
         foreach ( $rows as $row ) {
             $total_debit  = (float) $row->invoice_debit + (float) $row->adjustment_debit + (float) $row->payment_debit;
             $total_credit = (float) $row->adjustment_credit + (float) $row->payment_credit;
-            $net_balance  = round( $total_debit - $total_credit, 2 );
+            $row->opening_balance = round($opening[$row->family_ref] ?? 0,2);
+            $net_balance  = round( $row->opening_balance + $total_debit - $total_credit, 2 );
 
             $row->total_debit  = round( $total_debit, 2 );
             $row->total_credit = round( $total_credit, 2 );
@@ -806,7 +844,8 @@ class Olama_Reg_Billing_Reports {
 
         $summary['total_debit']  = round( $summary['total_debit'], 2 );
         $summary['total_credit'] = round( $summary['total_credit'], 2 );
-        $summary['balance']      = round( $summary['total_debit'] - $summary['total_credit'], 2 );
+        $summary['opening_balance'] = round(array_sum(array_column($rows,'opening_balance')),2);
+        $summary['balance'] = round($summary['opening_balance'] + $summary['total_debit'] - $summary['total_credit'],2);
 
         return [
             'rows'    => $rows,
@@ -947,6 +986,7 @@ class Olama_Reg_Billing_Reports {
             INNER JOIN " . self::t( 'olama_invoices' ) . " i ON i.id = adj.invoice_id
             WHERE adj.status = 'issued' AND {$where_sql}{$student_where_i}";
 
+        $payment_where = str_replace('i.academic_year_id = %d', 'p.posting_year_id = %d', $where_sql);
         $payment_sql = "SELECT
                 COALESCE(p.payment_date, DATE(p.created_at)) AS movement_date,
                 p.created_at AS created_at,
@@ -971,7 +1011,7 @@ class Olama_Reg_Billing_Reports {
                 p.id AS sort_id, i.id AS invoice_id, p.reversed_payment_id AS original_id
             FROM " . self::t( 'olama_payments' ) . " p
             INNER JOIN " . self::t( 'olama_invoices' ) . " i ON i.id = p.invoice_id
-            WHERE {$where_sql}{$student_where_p}
+            WHERE {$payment_where}{$student_where_p}
 			  AND (p.status IS NULL OR p.status = '' OR p.status IN ('posted','reversed'))";
 
         $union_sql = "{$invoice_sql} UNION ALL {$adjustment_sql} UNION ALL {$payment_sql}";
@@ -1005,8 +1045,10 @@ class Olama_Reg_Billing_Reports {
 
         $statement_error = !empty($wpdb->last_error);
         $opening_balance = 0.0;
-        if ( $entity_type === 'family' && $year_id > 0 && class_exists( 'Olama_Reg_Family_Financial_Summary' ) ) {
-            $opening_balance = Olama_Reg_Family_Financial_Summary::get_previous_balance( $balance_uid, $year_id );
+        if ($balance_uid !== '' && $year_id > 0) {
+            $opening_balance = round(array_sum(array_column(Olama_Reg_Fiscal_Year::debts(
+                $year_id,$balance_uid,$customer_id,$student_uid
+            ),'opening')),2);
         }
 
         if ( $date_from ) {

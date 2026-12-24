@@ -121,6 +121,9 @@ class Olama_Reg_Financial {
      * @return int|WP_Error  Row ID on success, WP_Error on failure.
      */
     public static function save_row( array $data ): int|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'year', (int) ( $data['academic_year_id'] ?? 0 ) );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         // ── Required field ────────────────────────────────────────────────────
@@ -167,6 +170,8 @@ class Olama_Reg_Financial {
 
         // ── UPDATE ────────────────────────────────────────────────────────────
         if ( $id > 0 ) {
+            $allowed = Olama_Reg_Fiscal_Year::guard('financial',$id);
+            if (is_wp_error($allowed)) return $allowed;
             $result = $wpdb->update(
                 self::table(),
                 $payload,
@@ -201,6 +206,9 @@ class Olama_Reg_Financial {
      * @return bool  true on success, false if row not found or delete failed.
      */
     public static function delete_row( int $id ): bool {
+        $period = Olama_Reg_Fiscal_Year::guard( 'financial', $id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
 
         if ( $id <= 0 ) {

@@ -4,6 +4,7 @@ if (PHP_SAPI !== 'cli' || defined('ABSPATH')) {
     exit;
 }
 define('ABSPATH', __DIR__);
+require __DIR__.'/open-period-fixture.php';
 require dirname(__DIR__) . '/includes/class-reg-billing-invoice.php';
 require dirname(__DIR__) . '/includes/class-reg-agreement-invoice.php';
 require dirname(__DIR__) . '/includes/class-reg-agreement-policy.php';

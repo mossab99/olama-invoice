@@ -36,6 +36,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function create( int $agreement_id, array $data ): int|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         if ( class_exists( 'Olama_Reg_Agreement_Policy' ) ) {
@@ -174,6 +177,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function add_fee_and_post( int $agreement_id, array $data, string $reason ): int|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         return self::atomic( static function () use ( $agreement_id, $data, $reason ) {
             global $wpdb;
             $old = $wpdb->get_var( $wpdb->prepare(
@@ -206,6 +212,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function cancel_fee_and_post( int $agreement_id, array $payload ): bool|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         return self::atomic( static function () use ( $agreement_id, $payload ) {
             $id = self::create( $agreement_id, $payload );
             if ( is_wp_error( $id ) ) return $id;
@@ -216,6 +225,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function post( int $amendment_id ): bool|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'amendment', $amendment_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         return self::atomic( static fn() => self::post_locked( $amendment_id ) );
     }
 
@@ -410,6 +422,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function reschedule_unpaid_installments( int $amendment_id, array $schedule ): bool|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'amendment', $amendment_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         $amendment = self::get( $amendment_id );
         if ( ! $amendment ) {
             return new \WP_Error( 'amendment_not_found', __( 'تعديل العقد غير موجود.', 'olama-registration' ) );
@@ -515,6 +530,7 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function add_line( int $amendment_id, int $agreement_id, int $invoice_id, array $line ): int|false {
+        if (is_wp_error(Olama_Reg_Fiscal_Year::guard('amendment',$amendment_id))) return false;
         global $wpdb;
 
         $old_amount = round( (float) ( $line['old_amount'] ?? 0 ), 3 );
@@ -544,6 +560,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     private static function set_status( int $amendment_id, string $status, array $extra, string $audit_action ): bool|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'amendment', $amendment_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $before = self::get( $amendment_id );
@@ -575,6 +594,7 @@ class Olama_Reg_Agreement_Amendment {
         $wpdb->insert(
             self::t( 'olama_billing_audit' ),
             [
+                'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
                 'entity_type'  => 'agreement_amendment',
                 'entity_id'    => $entity_id,
                 'action'       => $action,

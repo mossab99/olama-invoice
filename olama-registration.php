@@ -88,6 +88,9 @@ function olama_reg_init() {
     }
 
     // ── Load includes ────────────────────────────────────────────────────────
+    require_once OLAMA_REG_PATH . 'includes/class-reg-fiscal-year.php';
+    add_action('init', [Olama_Reg_Fiscal_Year::class, 'install'], 2);
+    add_action('olama_core_academic_context_changed', [Olama_Reg_Fiscal_Year::class, 'switched'], 10, 2);
     require_once OLAMA_REG_PATH . 'includes/class-reg-status-labels.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-id-generator.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-activator.php';

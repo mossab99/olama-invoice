@@ -13,6 +13,9 @@ class Olama_Reg_Cash_Session {
     }
 
     public static function open( array $data ): int|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::posting( (string) ( $data['session_date'] ?? current_time( 'Y-m-d' ) ) );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $account_id = absint( $data['account_id'] ?? 0 );
@@ -66,6 +69,7 @@ class Olama_Reg_Cash_Session {
             'session_no'               => self::generate_session_no(),
             'account_id'               => $account_id,
             'cashier_id'               => $cashier_id,
+            'posting_year_id'          => $period,
             'session_date'             => $date,
             'opened_at'                => current_time( 'mysql' ),
             'opening_balance'          => $opening,
@@ -91,6 +95,9 @@ class Olama_Reg_Cash_Session {
     }
 
     public static function close( int $session_id, $actual_closing_balance, string $notes = '' ): true|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'cash_session', $session_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $session = self::get( $session_id );
@@ -165,6 +172,9 @@ class Olama_Reg_Cash_Session {
     }
 
     public static function review( int $session_id, string $decision, string $notes = '' ): true|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'cash_session', $session_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $session = self::get( $session_id );
@@ -240,6 +250,8 @@ class Olama_Reg_Cash_Session {
     public static function attach_payment_to_open_session( int $payment_id ): true|\WP_Error {
         global $wpdb;
 
+        $allowed = Olama_Reg_Fiscal_Year::guard('payment',$payment_id);
+        if (is_wp_error($allowed)) return $allowed;
         $payment = $wpdb->get_row( $wpdb->prepare(
             "SELECT * FROM " . self::t( 'olama_payments' ) . " WHERE id = %d",
             $payment_id
@@ -276,6 +288,7 @@ class Olama_Reg_Cash_Session {
         global $wpdb;
 
         $totals = self::calculate_totals( $session_id );
+        if (is_wp_error(Olama_Reg_Fiscal_Year::guard('cash_session',$session_id))) return $totals;
         $wpdb->update(
             self::t( 'olama_cash_sessions' ),
             [
@@ -365,6 +378,10 @@ class Olama_Reg_Cash_Session {
 
         $where = [ '1=1' ];
         $params = [];
+        if (!empty($filters['year_id'])) {
+            $where[] = 's.posting_year_id=%d';
+            $params[] = absint($filters['year_id']);
+        }
         if ( ! empty( $filters['status'] ) ) {
             $where[] = 's.status = %s';
             $params[] = sanitize_key( $filters['status'] );
@@ -436,7 +453,8 @@ class Olama_Reg_Cash_Session {
      * session requirement applies at recording time, not to the receipt date.
      */
     public static function get_open_session_for_receipt( int $account_id, int $cashier_id, string $receipt_date ): ?object {
-        return self::get_open_session( $account_id, $cashier_id );
+        $session = self::get_open_session( $account_id, $cashier_id );
+        return $session && (int)$session->posting_year_id === Olama_Reg_Fiscal_Year::active() ? $session : null;
     }
 
     private static function sanitize_date( string $date ): string {
@@ -482,6 +500,7 @@ class Olama_Reg_Cash_Session {
         global $wpdb;
 
         $wpdb->insert( self::t( 'olama_billing_audit' ), [
+            'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
             'entity_type'  => $entity_type,
             'entity_id'    => $entity_id,
             'action'       => $action,

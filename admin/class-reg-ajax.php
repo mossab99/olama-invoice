@@ -1053,13 +1053,7 @@ class Olama_Reg_Ajax
             }
         }
 
-        $academic_year_id = 0;
-        if (class_exists('Olama_School_Academic')) {
-            $active_year = Olama_School_Academic::get_active_year();
-            if ($active_year) {
-                $academic_year_id = (int) $active_year->id;
-            }
-        }
+        $academic_year_id = Olama_Reg_Fiscal_Year::active();
 
 
 
@@ -1220,13 +1214,7 @@ class Olama_Reg_Ajax
     {
         $this->guard();
         $id = (int) ($_POST['id'] ?? 0);
-        $active_year_id = 0;
-        if (class_exists('Olama_School_Academic')) {
-            $active_year = Olama_School_Academic::get_active_year();
-            if ($active_year) {
-                $active_year_id = (int) $active_year->id;
-            }
-        }
+        $active_year_id = Olama_Reg_Fiscal_Year::active();
 
         $participant_id = 0;
         $participant_ids = [];
@@ -2153,7 +2141,7 @@ class Olama_Reg_Ajax
                          WHERE p.family_uid = %s";
             $pay_args = [$uid];
             if ($year) {
-                $pay_sql .= ' AND i.academic_year_id = %d';
+                $pay_sql .= ' AND p.posting_year_id = %d';
                 $pay_args[] = $year;
             }
             $payments = (int) $wpdb->get_var($wpdb->prepare($pay_sql, $pay_args));
@@ -2169,12 +2157,8 @@ class Olama_Reg_Ajax
                             WHERE family_id = %s";
             $settle_args = [(string) $core_family->oracle_family_id];
             if ($year) {
-                // The table may store year via dates; check if academic_year_id column exists
-                $cols = $wpdb->get_col("DESCRIBE {$wpdb->prefix}olama_settlement_receipts", 0);
-                if (in_array('academic_year_id', $cols)) {
-                    $settle_sql .= ' AND academic_year_id = %d';
-                    $settle_args[] = $year;
-                }
+                $settle_sql .= ' AND posting_year_id = %d';
+                $settle_args[] = $year;
             }
             $settlements = (int) $wpdb->get_var($wpdb->prepare($settle_sql, $settle_args));
 
@@ -2231,7 +2215,7 @@ class Olama_Reg_Ajax
             $year_args   = [];
             if ($year) {
                 $year_clause = ' AND academic_year_id = %d';
-                $payment_year_clause = ' AND i.academic_year_id = %d';
+                $payment_year_clause = ' AND p.posting_year_id = %d';
                 $year_args[] = $year;
             }
 
@@ -2807,7 +2791,7 @@ class Olama_Reg_Ajax
         }
 
         if ($year) {
-            $join_where .= ' AND i.academic_year_id = %d';
+            $join_where .= ' AND p.posting_year_id = %d';
             $args[] = $year;
         }
 
@@ -3140,7 +3124,8 @@ class Olama_Reg_Ajax
         if ($type === 'family' && class_exists( 'Olama_Reg_Family_Financial_Summary' )) {
             $html .= '<div class="os-hub-fin-subgrid" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 15px; border-top: 1px solid #eee; padding-top: 15px;">';
             $html .= $this->hub_fin_card_small(__('المستحق حالياً', 'olama-registration'), $due_now, $due_now > 0 ? 'os-hub-badge--red' : 'os-hub-badge--gray');
-            $html .= $this->hub_fin_card_small('رصيد سابق', (float) $summary->previous_balance, 'os-hub-badge--blue');
+            $html .= $this->hub_fin_card_small('تحصيل ذمم سابقة', (float) $summary->prior_collections, 'os-hub-badge--blue');
+            $html .= $this->hub_fin_card_small('رصيد افتتاحي', (float) $summary->previous_balance, 'os-hub-badge--blue');
             $html .= $this->hub_fin_card_small(__('مدفوعات غير مخصصة', 'olama-registration'), $unallocated, $unallocated > 0 ? 'os-hub-badge--blue' : 'os-hub-badge--gray');
             $html .= $this->hub_fin_card_small(__('رسوم العقود المفوترة', 'olama-registration'), $total_fees, 'os-hub-badge--blue');
             $html .= $this->hub_fin_card_small(__('خصومات الفواتير', 'olama-registration'), $discounts, $discounts > 0 ? 'os-hub-badge--green' : 'os-hub-badge--gray');
@@ -3269,11 +3254,8 @@ class Olama_Reg_Ajax
         $yc    = '';
 
         if ($year) {
-            $cols = $wpdb->get_col("DESCRIBE {$wpdb->prefix}olama_settlement_receipts", 0);
-            if (in_array('academic_year_id', $cols)) {
-                $yc    = ' AND academic_year_id = %d';
-                $args[] = $year;
-            }
+            $yc = ' AND r.posting_year_id = %d';
+            $args[] = $year;
         }
 
         $rows = $wpdb->get_results($wpdb->prepare(
@@ -3598,6 +3580,10 @@ class Olama_Reg_Ajax
             if ( $linked ) {
                 wp_send_json_error( [ 'message' => __( 'توجد فواتير أو أقساط مرتبطة بالعقود. يلزم تحديد العقود والمعاملات المالية معاً. لم يتم مسح أي بيانات.', 'olama-registration' ) ] );
             }
+        }
+        if ($transactions || $agreements || !empty($_POST['reset_customers'])) {
+            $allowed = Olama_Reg_Fiscal_Year::allow_bulk_changes();
+            if (is_wp_error($allowed)) wp_send_json_error(['message'=>$allowed->get_error_message()]);
         }
         $cleared = [];
         $reset_errors = [];

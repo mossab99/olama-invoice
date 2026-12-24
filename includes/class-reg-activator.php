@@ -163,6 +163,7 @@ class Olama_Reg_Activator {
             'olama_manage_financial_accounts',
             'olama_open_cash_session',
             'olama_close_cash_session',
+            'olama_close_financial_year',
             'olama_review_cash_session',
             'olama_record_payments',
             'olama_reverse_payments',

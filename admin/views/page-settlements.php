@@ -9,7 +9,8 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 $filter_status = sanitize_text_field( $_GET['filter_status'] ?? '' );
 $filter_family = sanitize_text_field( $_GET['filter_family'] ?? '' );
 
-$args = [];
+$posting_year = absint($_GET['year_id'] ?? Olama_Reg_Fiscal_Year::active());
+$args = ['year_id'=>$posting_year];
 if ( $filter_status ) $args['status'] = $filter_status;
 if ( $filter_family ) $args['family_id'] = $filter_family;
 
@@ -33,6 +34,7 @@ $receipts = Olama_Reg_Settlement::get_receipts( $args );
     <!-- Filters -->
     <div class="olama-reg-filter-bar">
         <form method="get" class="olama-reg-filter-form">
+            <?php Olama_Reg_Fiscal_Year::selector($posting_year); ?>
             <input type="hidden" name="page" value="olama-registration-settlements">
             
             <div class="olama-reg-filter-group">

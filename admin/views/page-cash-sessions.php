@@ -38,13 +38,19 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
 }
 
 $cash_accounts = Olama_Reg_Cash_Session::get_cash_accounts();
-$sessions = Olama_Reg_Cash_Session::get_sessions();
+$posting_year = absint($_GET['year_id'] ?? Olama_Reg_Fiscal_Year::active());
+$sessions = Olama_Reg_Cash_Session::get_sessions(['year_id'=>$posting_year]);
 $require_cash_session = get_option( 'olama_require_cash_session', '0' ) === '1';
 $money = static function ( $amount ): string {
     return number_format( (float) $amount, 2 );
 };
 ?>
 <div class="wrap olama-reg-wrap" dir="rtl">
+    <form method="get" class="no-print">
+        <input type="hidden" name="page" value="<?php echo esc_attr(sanitize_key($_GET['page'])); ?>">
+        <?php Olama_Reg_Fiscal_Year::selector($posting_year); ?>
+        <button class="button">تصفية الجلسات</button>
+    </form>
     <div class="olama-reg-page-header">
         <h1>
             <span class="dashicons dashicons-portfolio"></span>

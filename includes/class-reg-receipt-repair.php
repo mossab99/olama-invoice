@@ -57,6 +57,8 @@ class Olama_Reg_Receipt_Repair {
     public static function run( array $options ): array|\WP_Error {
         global $wpdb;
 
+        $allowed = Olama_Reg_Fiscal_Year::allow_bulk_changes();
+        if (is_wp_error($allowed)) return $allowed;
         $stats = [ 'payment_numbers' => 0, 'accounts' => 0, 'movements' => 0, 'movement_conflicts' => 0 ];
 
         $wpdb->query( 'START TRANSACTION' );
@@ -202,6 +204,7 @@ class Olama_Reg_Receipt_Repair {
         global $wpdb;
 
         $wpdb->insert( self::t( 'olama_billing_audit' ), [
+            'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
             'entity_type'  => $entity_type,
             'entity_id'    => $entity_id,
             'action'       => $action,

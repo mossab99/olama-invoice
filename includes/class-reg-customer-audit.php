@@ -80,7 +80,6 @@ final class Olama_Reg_Customer_Audit {
         global $wpdb;
         $p = $wpdb->prefix . 'olama_';
         $this->owner = $uid;
-        $yr = $year ? ' AND academic_year_id = ' . (int)$year : '';
         $family = null;
         if ($type === 'family') {
             $family = Olama_Reg_Core_Gateway::family($uid);
@@ -97,8 +96,8 @@ final class Olama_Reg_Customer_Audit {
         } else {
             return;
         }
-        $this->load('agreement', "SELECT id,agreement_number AS number,activity_type,academic_year_id FROM {$p}agreements WHERE $agr $yr");
-        $this->load('invoice', "SELECT id,invoice_number AS number,agreement_id,ext_child_id,student_uid,student_name_snapshot,notes,academic_year_id FROM {$p}invoices WHERE $inv $yr");
+        $this->load('agreement', "SELECT id,agreement_number AS number,activity_type,academic_year_id FROM {$p}agreements WHERE $agr");
+        $this->load('invoice', "SELECT id,invoice_number AS number,agreement_id,ext_child_id,student_uid,student_name_snapshot,notes,academic_year_id FROM {$p}invoices WHERE $inv");
         $ii = $this->ids('invoice');
         $aa = $this->ids('agreement');
         $this->load('payment', "SELECT id,payment_no AS number,invoice_id,oracle_sync_status,reversed_payment_id,notes FROM {$p}payments WHERE invoice_id IN ($ii)");
@@ -109,16 +108,7 @@ final class Olama_Reg_Customer_Audit {
         $this->yearName = $year ? (($calendar->canonical_code ?? null) ?: ($calendar->year_name ?? "#$year")) : 'جميع السنوات';
         if ($family) {
             $where = $wpdb->prepare("(family_uid = %s OR ((family_uid IS NULL OR family_uid = '') AND family_id IN (%s,%s)))", $uid, $uid, $this->owner);
-            $columns = $wpdb->get_col("SHOW COLUMNS FROM {$p}settlement_receipts");
-            if ($wpdb->last_error) $this->failed = true;
-            if ($year && in_array('academic_year_id', $columns, true)) {
-                $where .= $yr;
-            } elseif ($year) {
-                // Older receipts have no year key. Do not assign undated receipts to every year.
-                $where .= !empty($calendar->start_date) && !empty($calendar->end_date)
-                    ? $wpdb->prepare(' AND DATE(created_at) BETWEEN %s AND %s', $calendar->start_date, $calendar->end_date)
-                    : ' AND 1=0';
-            }
+            if ($year) $where .= $wpdb->prepare(' AND posting_year_id=%d',$year);
             $this->load('settlement', "SELECT id,receipt_number AS number,student_id,original_amount,settled_amount,remaining_balance,payment_method,oracle_receipt_number,status,created_at,updated_at,updated_by FROM {$p}settlement_receipts WHERE $where");
         }
 
@@ -131,7 +121,8 @@ final class Olama_Reg_Customer_Audit {
         // Earlier versions keyed these two amendment actions by agreement ID.
         $conditions[] = "(entity_type='agreement_amendment' AND action IN ('agreement_amount_increased','agreement_amount_decreased') AND entity_id IN ($aa))";
         $fields = $countOnly ? 'entity_type,entity_id,action' : 'id,entity_type,entity_id,action,actor_id,created_at,before_state,after_state';
-        $this->events = $this->query("SELECT $fields FROM {$p}billing_audit WHERE ".implode(' OR ', $conditions).' ORDER BY id DESC');
+        $scope = $year ? $wpdb->prepare('posting_year_id=%d AND ', $year) : '';
+        $this->events = $this->query("SELECT $fields FROM {$p}billing_audit WHERE $scope (".implode(' OR ', $conditions).') ORDER BY id DESC');
         $seen = [];
         foreach ($this->events as $e) {
             if ($e['entity_type'] === 'settlement') $seen[$e['entity_id']] = true;

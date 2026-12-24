@@ -90,7 +90,7 @@
             '<div class="oa-tools"><button class="oa-primary" type="submit">تطبيق</button><button type="reset">مسح الفلاتر</button></div></form>' +
             '<p class="oa-message" role="status"></p><div class="oa-results"></div><nav aria-label="صفحات السجل"></nav>' +
             '<p class="oa-hint">+ زيادة المستحقات · − تخفيض المستحقات · — دون أثر مباشر على الذمة. نطاق المبلغ يعتمد على القيمة المطلقة للأثر. ' +
-            'تتبع العمليات سنة المستند، وتُصنّف التسويات القديمة حسب تاريخ الإنشاء عند توفر حدود السنة.</p><dialog aria-label="تفاصيل العملية"></dialog>';
+            'تتبع العمليات سنة الترحيل، حتى عند تحصيل ذمم من سنوات سابقة.</p><dialog aria-label="تفاصيل العملية"></dialog>';
         const $ = selector => root.querySelector(selector);
         const form = $('form');
         let category = 'all', page = 1, filtered = [], slice = [];

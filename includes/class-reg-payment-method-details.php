@@ -33,6 +33,9 @@ class Olama_Reg_Payment_Method_Details {
     }
 
     public static function confirm_payment( int $payment_id, string $notes = '' ): true|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'payment', $payment_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $payment = self::get_payment( $payment_id );
@@ -118,6 +121,9 @@ class Olama_Reg_Payment_Method_Details {
     }
 
     public static function reject_payment( int $payment_id, string $notes = '' ): true|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'payment', $payment_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $payment = self::get_payment( $payment_id );
@@ -151,6 +157,9 @@ class Olama_Reg_Payment_Method_Details {
     }
 
     public static function transition_cheque( int $cheque_id, string $action, string $notes = '' ): true|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::posting(  );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $cheque = self::get_cheque( $cheque_id );
@@ -166,6 +175,9 @@ class Olama_Reg_Payment_Method_Details {
             return new \WP_Error( 'payment_not_found', __( 'Payment not found.', 'olama-registration' ) );
         }
 
+        if ((int)$payment->posting_year_id !== $period) {
+            return new WP_Error('period_locked','لا يمكن تغيير شيك مرتبط بسنة غير نشطة.');
+        }
         if ( $action === 'deposit' ) {
             return self::update_cheque_status( $cheque, 'deposited', [ 'deposited_at' => current_time( 'mysql' ) ], $notes );
         }
@@ -382,6 +394,7 @@ class Olama_Reg_Payment_Method_Details {
         global $wpdb;
 
         $wpdb->insert( self::t( 'olama_billing_audit' ), [
+            'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
             'entity_type'  => $entity_type,
             'entity_id'    => $entity_id,
             'action'       => $action,

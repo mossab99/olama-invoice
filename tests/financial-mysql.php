@@ -30,6 +30,7 @@ function check($ok, $name) {
 $wpdb = new wpdb(getenv('OLAMA_TEST_USER') ?: 'root', getenv('OLAMA_TEST_PASSWORD') ?: '', 'olama_audit_test', '127.0.0.1:' . (int)getenv('OLAMA_TEST_PORT'));
 $wpdb->prefix = 'audit_' . bin2hex(random_bytes(5)) . '_';
 $prefix = $wpdb->prefix . 'olama_';
+require __DIR__.'/open-period-fixture.php';
 foreach (['billing-invoice','billing-payment','cash-bank-movement','agreement-amendment','agreement-invoice','billing-reports'] as $file) {
     require dirname(__DIR__) . "/includes/class-reg-$file.php";
 }
@@ -70,6 +71,8 @@ function value($s) {
     return $v;
 }
 foreach ($columns as $table=>$spec) {
+    if (in_array($table,['payments','invoice_adjustments','cash_sessions','cash_bank_movements','billing_audit'])) $spec .= ', posting_year_id int default 2';
+    if ($table==='invoices') $spec .= ', academic_year_id int default 2';
     sql("CREATE TEMPORARY TABLE @$table (id int auto_increment primary key, $spec) ENGINE=InnoDB");
 }
 sql("INSERT INTO @invoices(id,agreement_id,total,balance,status) VALUES(1,NULL,100,100,'issued'),(2,7,100,100,'issued')");

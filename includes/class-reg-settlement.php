@@ -16,6 +16,7 @@ class Olama_Reg_Settlement {
         global $wpdb;
         $after = self::get_receipt( $id );
         return $after && false !== $wpdb->insert( $wpdb->prefix . 'olama_billing_audit', [
+            'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
             'entity_type'  => 'settlement',
             'entity_id'    => $id,
             'actor_id'     => get_current_user_id(),
@@ -32,6 +33,9 @@ class Olama_Reg_Settlement {
      * @return int|WP_Error
      */
     public static function create_receipt( array $data ) {
+        $period = Olama_Reg_Fiscal_Year::posting( current_time( 'Y-m-d' ) );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
         $table = self::get_table_name();
 
@@ -72,6 +76,8 @@ class Olama_Reg_Settlement {
             '%s', '%s', '%s', '%s', '%f', '%f', '%f', '%s', '%s', '%s', '%d', '%d'
         ];
 
+        $insert_data['posting_year_id'] = $period;
+        $format[] = '%d';
         $statement = Olama_Reg_Receipt_Statement::for_settlement( $family_id );
         if ( $statement ) {
             $insert_data['family_balance'] = $statement->balance;
@@ -99,6 +105,9 @@ class Olama_Reg_Settlement {
      * @return bool|WP_Error
      */
     public static function settle_receipt( int $id, string $oracle_receipt_number, string $settlement_notes = '' ) {
+        $period = Olama_Reg_Fiscal_Year::guard( 'settlement_receipt', $id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
         $table = self::get_table_name();
 
@@ -154,6 +163,9 @@ class Olama_Reg_Settlement {
      * @return bool|WP_Error
      */
     public static function cancel_receipt( int $id ) {
+        $period = Olama_Reg_Fiscal_Year::guard( 'settlement_receipt', $id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
         $table = self::get_table_name();
 
@@ -213,6 +225,10 @@ class Olama_Reg_Settlement {
 
         $where = [ '1=1' ];
         $values = [];
+        if (!empty($args['year_id'])) {
+            $where[] = 'r.posting_year_id=%d';
+            $values[] = absint($args['year_id']);
+        }
 
         if ( ! empty( $args['status'] ) ) {
             $where[] = "r.status = %s";

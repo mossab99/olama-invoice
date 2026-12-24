@@ -58,12 +58,18 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
 $accounts = Olama_Reg_Financial_Account::all();
 $type_labels = Olama_Reg_Financial_Account::type_labels();
 $repair_preview = Olama_Reg_Receipt_Repair::preview();
-$recent_transfers = Olama_Reg_Cash_Bank_Movement::get_transfers( 12 );
+$posting_year = absint($_GET['year_id'] ?? Olama_Reg_Fiscal_Year::active());
+$recent_transfers = Olama_Reg_Cash_Bank_Movement::get_transfers( 12, $posting_year );
 $money = static function ( $amount ): string {
     return number_format( (float) $amount, 2 );
 };
 ?>
 <div class="wrap olama-reg-wrap" dir="rtl">
+    <form method="get" class="no-print">
+        <input type="hidden" name="page" value="<?php echo esc_attr(sanitize_key($_GET['page'])); ?>">
+        <?php Olama_Reg_Fiscal_Year::selector($posting_year); ?>
+        <button class="button">تصفية التحويلات</button>
+    </form>
     <div class="olama-reg-page-header">
         <h1><span class="dashicons dashicons-bank"></span> <?php esc_html_e( 'الحسابات المالية وأدوات الإصلاح', 'olama-registration' ); ?></h1>
     </div>

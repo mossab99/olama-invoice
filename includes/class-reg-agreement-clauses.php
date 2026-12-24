@@ -13,6 +13,9 @@ class Olama_Reg_Agreement_Clauses {
      * Add a clause
      */
     public static function add( int $agreement_id, string $text, int $sort_order = 0 ): int|false {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_clauses';
 
@@ -32,6 +35,9 @@ class Olama_Reg_Agreement_Clauses {
      * Update a clause
      */
     public static function update( int $id, string $text ): bool {
+        $period = Olama_Reg_Fiscal_Year::guard( 'clause', $id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_clauses';
 
@@ -43,6 +49,9 @@ class Olama_Reg_Agreement_Clauses {
      * Delete a clause
      */
     public static function delete( int $id ): bool {
+        $period = Olama_Reg_Fiscal_Year::guard( 'clause', $id );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_clauses';
 
@@ -57,6 +66,9 @@ class Olama_Reg_Agreement_Clauses {
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreement_clauses';
 
+        foreach ($ordered_ids as $id) {
+            if (is_wp_error(Olama_Reg_Fiscal_Year::guard('clause',(int)$id))) return;
+        }
         $order = 1;
         foreach ( $ordered_ids as $id ) {
             $wpdb->update( $table, [ 'sort_order' => $order ], [ 'id' => (int) $id ] );

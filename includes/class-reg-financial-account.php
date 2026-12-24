@@ -33,6 +33,9 @@ class Olama_Reg_Financial_Account {
     }
 
     public static function save( array $data ): int|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::posting(  );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $id = absint( $data['id'] ?? 0 );
@@ -71,7 +74,7 @@ class Olama_Reg_Financial_Account {
             }
             $has_activity = (int) $wpdb->get_var( $wpdb->prepare(
                 "SELECT (
-                    (SELECT COUNT(*) FROM " . self::t( 'olama_cash_movements' ) . " WHERE account_id = %d) +
+                    (SELECT COUNT(*) FROM " . self::t( 'olama_cash_bank_movements' ) . " WHERE account_id = %d) +
                     (SELECT COUNT(*) FROM " . self::t( 'olama_payments' ) . " WHERE account_id = %d) +
                     (SELECT COUNT(*) FROM " . self::t( 'olama_cash_sessions' ) . " WHERE account_id = %d)
                 )",
@@ -79,7 +82,7 @@ class Olama_Reg_Financial_Account {
                 $id,
                 $id
             ) ) > 0;
-            if ( $has_activity && (
+            if ( ( $has_activity || (int) $existing->posting_year_id !== $period ) && (
                 $payload['type'] !== (string) $existing->type
                 || $payload['currency'] !== (string) $existing->currency
                 || abs( $payload['opening_balance'] - (float) $existing->opening_balance ) > 0.009
@@ -117,6 +120,7 @@ class Olama_Reg_Financial_Account {
                 return new \WP_Error( 'db_error', $wpdb->last_error );
             }
         } else {
+            $payload['posting_year_id'] = $period;
             $payload['created_by'] = get_current_user_id();
             $result = $wpdb->insert( self::t( 'olama_financial_accounts' ), $payload );
             if ( ! $result ) {
@@ -133,6 +137,9 @@ class Olama_Reg_Financial_Account {
     }
 
     public static function set_active( int $id, bool $active ): true|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::posting(  );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $account = self::get( $id );
@@ -170,6 +177,7 @@ class Olama_Reg_Financial_Account {
         global $wpdb;
 
         $wpdb->insert( self::t( 'olama_billing_audit' ), [
+            'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
             'entity_type'  => $entity_type,
             'entity_id'    => $entity_id,
             'action'       => $action,

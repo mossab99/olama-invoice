@@ -13,6 +13,9 @@ class Olama_Reg_Agreement {
      * Create a new agreement
      */
     public static function create( array $data ): int|false {
+        $period = Olama_Reg_Fiscal_Year::guard( 'year', (int) ( $data['academic_year_id'] ?? 0 ) );
+        if ( is_wp_error( $period ) ) return false;
+
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreements';
 
@@ -75,6 +78,10 @@ class Olama_Reg_Agreement {
      * Update header fields
      */
     public static function update( int $id, array $data ): bool {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $id );
+        if ( is_wp_error( $period ) ) return false;
+
+        unset( $data['academic_year_id'], $data['study_year'] );
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreements';
 
@@ -138,10 +145,6 @@ class Olama_Reg_Agreement {
     public static function get( int $id ): object|null {
         global $wpdb;
         $table = $wpdb->prefix . 'olama_agreements';
-
-        if ( class_exists( 'Olama_Reg_Agreement_Amendment' ) ) {
-            Olama_Reg_Agreement_Amendment::sync_posted_amendment_fees( $id );
-        }
 
         $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ) );
         
@@ -521,6 +524,9 @@ class Olama_Reg_Agreement {
      * Recalculate total_amount from sum of all net_amount in agreement_fees
      */
     public static function recalculate_total( int $id ): void {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $id );
+        if ( is_wp_error( $period ) ) return;
+
         global $wpdb;
         $fees_table = $wpdb->prefix . 'olama_agreement_fees';
         $agr_table  = $wpdb->prefix . 'olama_agreements';
@@ -634,6 +640,7 @@ class Olama_Reg_Agreement {
     public static function log_audit( int $entity_id, string $action, ?object $before, ?object $after ): void {
         global $wpdb;
         $wpdb->insert( $wpdb->prefix . 'olama_billing_audit', [
+            'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
             'entity_type'  => 'agreement',
             'entity_id'    => $entity_id,
             'action'       => $action,

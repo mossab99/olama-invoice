@@ -56,28 +56,25 @@ function olama_reg_reports_fix_mojibake_output( string $html ): string {
 
 ob_start( 'olama_reg_reports_fix_mojibake_output' );
 
+if (!get_option('olama_invoice_fiscal_schema_v1')) {
+    echo '<p role="alert">تعذر عرض التقارير قبل اكتمال ترحيل السنة المالية.</p>';
+    return;
+}
 $active_tab = sanitize_key( $_GET['report_tab'] ?? 'dashboard' );
 $action     = sanitize_text_field( $_GET['action'] ?? '' );
 
-$year_id = absint( $_GET['year_id'] ?? 0 );
-if ( ! $year_id && !(($active_tab === 'family_statement' || $action === 'print_family_statement') && isset($_GET['year_id'])) && class_exists( 'Olama_School_Academic' ) ) {
-    $active_y = Olama_School_Academic::get_active_year();
-    if ( $active_y ) {
-        $year_id = (int) $active_y->id;
-    }
-}
-
-$years = [];
-if ( class_exists( 'Olama_School_Academic' ) ) {
-    $years = Olama_School_Academic::get_years();
-}
+$year_id = absint($_GET['year_id'] ?? Olama_Reg_Fiscal_Year::active());
+global $wpdb;
+$years = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}olama_academic_years ORDER BY start_date DESC");
 
 $method_labels = Olama_Reg_Billing_Reports::get_method_labels();
 $available_methods = Olama_Reg_Billing_Reports::get_available_payment_methods();
 $cashiers = Olama_Reg_Billing_Reports::get_cashier_options();
 $financial_accounts = Olama_Reg_Billing_Reports::get_financial_account_options();
 
+$basis = ($_GET['basis'] ?? '') === 'document' ? 'document' : 'posting';
 $cash_filters = [
+    'basis' => $basis,
     'year_id'    => $year_id,
     'date_from'  => sanitize_text_field( $_GET['date_from'] ?? '' ),
     'date_to'    => sanitize_text_field( $_GET['date_to'] ?? '' ),
@@ -89,6 +86,7 @@ $cash_rows = $cash_report['rows'];
 $cash_summary = $cash_report['summary'];
 
 $ledger_filters = [
+    'year_id' => $year_id,
     'account_id' => absint( $_GET['account_id'] ?? 0 ),
     'date_from'  => sanitize_text_field( $_GET['date_from'] ?? '' ),
     'date_to'    => sanitize_text_field( $_GET['date_to'] ?? '' ),
@@ -97,6 +95,7 @@ $ledger_report = Olama_Reg_Billing_Reports::get_account_ledger_report( $ledger_f
 $ledger_rows = $ledger_report['rows'];
 
 $receipt_report = Olama_Reg_Billing_Reports::get_receipts_report( [
+    'year_id' => $year_id, 'basis' => $basis,
     'date_from'  => sanitize_text_field( $_GET['date_from'] ?? '' ),
     'date_to'    => sanitize_text_field( $_GET['date_to'] ?? '' ),
     'method'     => sanitize_text_field( $_GET['method'] ?? '' ),
@@ -106,6 +105,7 @@ $receipt_report = Olama_Reg_Billing_Reports::get_receipts_report( [
 $receipt_rows = $receipt_report['rows'];
 
 $allocation_report = Olama_Reg_Billing_Reports::get_allocation_report( [
+    'year_id' => $year_id, 'basis' => $basis,
     'date_from' => sanitize_text_field( $_GET['date_from'] ?? '' ),
     'date_to'   => sanitize_text_field( $_GET['date_to'] ?? '' ),
 ] );
@@ -145,6 +145,7 @@ $agreement_due_rows = $agreement_dues_report['rows'];
 $agreement_due_summary = $agreement_dues_report['summary'];
 
 $cheque_report = Olama_Reg_Billing_Reports::get_cheques_report( [
+    'year_id' => $year_id, 'basis' => $basis,
     'status' => sanitize_key( $_GET['cheque_status'] ?? '' ),
 ] );
 $cheque_rows = $cheque_report['rows'];
@@ -171,6 +172,7 @@ if ( $action === 'print_family_statement' ) {
 }
 
 $export_args = [
+    'basis' => $basis,
     'page'       => 'olama-registration-reports',
     'report_tab' => 'cash_register',
     'year_id'    => $year_id,
@@ -277,7 +279,7 @@ if ( $action === 'print_family_balances' ) {
                 <tr>
                     <th>رقم العائلة</th>
                     <th>اسم العائلة / ولي الأمر</th>
-                    <th>مجموع الحركات المدينة</th>
+                    <th>افتتاحي</th><th>مجموع الحركات المدينة</th>
                     <th>مجموع الحركات الدائنة</th>
                     <th>الرصيد</th>
                     <th>هاتف الأب</th>
@@ -286,11 +288,12 @@ if ( $action === 'print_family_balances' ) {
             </thead>
             <tbody>
                 <?php if ( empty( $family_balance_rows ) ) : ?>
-                    <tr><td colspan="7">لا توجد عائلات لديها عقود مطابقة.</td></tr>
+                    <tr><td colspan="8">لا توجد عائلات لديها عقود مطابقة.</td></tr>
                 <?php else : foreach ( $family_balance_rows as $row ) : ?>
                     <tr>
                         <td><strong><?php echo esc_html( $row->family_number ); ?></strong></td>
                         <td><?php echo esc_html( $row->family_name ); ?></td>
+                        <td dir="ltr"><?php echo esc_html($money($row->opening_balance)); ?></td>
                         <td class="amount debit"><?php echo esc_html( $money( $row->total_debit ) ); ?></td>
                         <td class="amount credit"><?php echo esc_html( $money( $row->total_credit ) ); ?></td>
                         <td class="amount"><?php echo esc_html( $money( $row->balance ) ); ?></td>
@@ -480,6 +483,7 @@ function olama_reg_statement_text( string $key ): string {
     <div id="olama-reg-notice" class="olama-reg-notice" style="display:none;"></div>
 
     <div class="olama-reg-report-tabs no-print">
+        <a class="<?php echo $active_tab === 'fiscal' ? 'active' : ''; ?>" href="<?php echo $build_url(['page'=>'olama-registration-reports','report_tab'=>'fiscal','year_id'=>$year_id]); ?>">الإقفال وترحيل الذمم</a>
         <a class="<?php echo $active_tab === 'dashboard' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'dashboard', 'year_id' => $year_id ] ); ?>">
             <span class="dashicons dashicons-chart-bar"></span>
             <?php esc_html_e( 'ظ„ظˆط­ط© ط§ظ„طھظ‚ط§ط±ظٹط±', 'olama-registration' ); ?>
@@ -518,7 +522,9 @@ function olama_reg_statement_text( string $key ): string {
         </a>
     </div>
 
-    <?php if ( $active_tab === 'cash_register' ) : ?>
+    <?php if ($active_tab === 'fiscal') : ?>
+        <?php require OLAMA_REG_PATH . 'admin/views/partial-fiscal-year.php'; ?>
+    <?php elseif ( $active_tab === 'cash_register' ) : ?>
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-filter"></span>
@@ -527,6 +533,10 @@ function olama_reg_statement_text( string $key ): string {
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
                 <input type="hidden" name="report_tab" value="cash_register">
+                <label>أساس التقرير <select name="basis">
+                    <option value="posting" <?php selected($basis,'posting'); ?>>سنة التحصيل</option>
+                    <option value="document" <?php selected($basis,'document'); ?>>سنة الفاتورة</option>
+                </select></label>
                 <div class="olama-reg-field">
                     <label><?php esc_html_e( 'ط§ظ„ط¹ط§ظ… ط§ظ„ط¯ط±ط§ط³ظٹ', 'olama-registration' ); ?></label>
                     <select name="year_id">
@@ -650,6 +660,7 @@ function olama_reg_statement_text( string $key ): string {
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
                 <input type="hidden" name="report_tab" value="account_ledger">
+                <?php Olama_Reg_Fiscal_Year::selector($year_id); ?>
                 <div class="olama-reg-field">
                     <label><?php esc_html_e( 'ط§ظ„ط­ط³ط§ط¨ ط§ظ„ظ…ط§ظ„ظٹ', 'olama-registration' ); ?></label>
                     <select name="account_id">
@@ -810,7 +821,7 @@ function olama_reg_statement_text( string $key ): string {
                         <tr>
                             <th>رقم العائلة</th>
                             <th>اسم العائلة / ولي الأمر</th>
-                            <th>مجموع الحركات المدينة</th>
+                            <th>افتتاحي</th><th>مجموع الحركات المدينة</th>
                             <th>مجموع الحركات الدائنة</th>
                             <th>الرصيد</th>
                             <th>هاتف الأب</th>
@@ -820,7 +831,7 @@ function olama_reg_statement_text( string $key ): string {
                     <tbody>
                         <?php if ( empty( $family_balance_rows ) ) : ?>
                             <tr>
-                                <td colspan="7" class="olama-reg-empty-state">
+                                <td colspan="8" class="olama-reg-empty-state">
                                     لا توجد عائلات لديها عقود مطابقة للفلاتر المحددة.
                                 </td>
                             </tr>
@@ -828,6 +839,7 @@ function olama_reg_statement_text( string $key ): string {
                             <tr>
                                 <td><span class="olama-reg-uid-badge"><?php echo esc_html( $row->family_number ); ?></span></td>
                                 <td><strong><?php echo esc_html( $row->family_name ); ?></strong></td>
+                        <td dir="ltr"><?php echo esc_html($money($row->opening_balance)); ?></td>
                                 <td style="color:#c62828;" dir="ltr"><strong><?php echo esc_html( $money( $row->total_debit ) ); ?></strong></td>
                                 <td class="olama-reg-text--success" dir="ltr"><strong><?php echo esc_html( $money( $row->total_credit ) ); ?></strong></td>
                                 <td dir="ltr"><strong><?php echo esc_html( $money( $row->balance ) ); ?></strong></td>
@@ -940,6 +952,11 @@ function olama_reg_statement_text( string $key ): string {
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
                 <input type="hidden" name="report_tab" value="receipts">
+                <?php Olama_Reg_Fiscal_Year::selector($year_id); ?>
+                <label>أساس التقرير <select name="basis">
+                    <option value="posting" <?php selected($basis,'posting'); ?>>سنة التحصيل</option>
+                    <option value="document" <?php selected($basis,'document'); ?>>سنة الفاتورة</option>
+                </select></label>
                 <div class="olama-reg-field">
                     <label><?php esc_html_e( 'ظ…ظ† طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
                     <input type="date" name="date_from" value="<?php echo esc_attr( $receipt_report['filters']['date_from'] ); ?>">
@@ -1033,6 +1050,11 @@ function olama_reg_statement_text( string $key ): string {
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
                 <input type="hidden" name="report_tab" value="allocations">
+                <?php Olama_Reg_Fiscal_Year::selector($year_id); ?>
+                <label>أساس التقرير <select name="basis">
+                    <option value="posting" <?php selected($basis,'posting'); ?>>سنة التحصيل</option>
+                    <option value="document" <?php selected($basis,'document'); ?>>سنة الفاتورة</option>
+                </select></label>
                 <div class="olama-reg-field">
                     <label><?php esc_html_e( 'ظ…ظ† طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
                     <input type="date" name="date_from" value="<?php echo esc_attr( $allocation_report['filters']['date_from'] ); ?>">
@@ -1097,6 +1119,11 @@ function olama_reg_statement_text( string $key ): string {
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
                 <input type="hidden" name="report_tab" value="cheques">
+                <?php Olama_Reg_Fiscal_Year::selector($year_id); ?>
+                <label>أساس التقرير <select name="basis">
+                    <option value="posting" <?php selected($basis,'posting'); ?>>سنة التحصيل</option>
+                    <option value="document" <?php selected($basis,'document'); ?>>سنة الفاتورة</option>
+                </select></label>
                 <div class="olama-reg-field">
                     <label><?php esc_html_e( 'ط­ط§ظ„ط© ط§ظ„ط´ظٹظƒ', 'olama-registration' ); ?></label>
                     <select name="cheque_status">
@@ -1257,6 +1284,7 @@ function olama_reg_statement_text( string $key ): string {
 
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title"><span class="dashicons dashicons-clock"></span><?php esc_html_e( 'ط£ط¹ظ…ط§ط± ط§ظ„ط¯ظٹظˆظ† ظˆط§ظ„ط°ظ…ظ… ط§ظ„ظ…طھط£ط®ط±ط© ط§ظ„ط³ط¯ط§ط¯', 'olama-registration' ); ?></h3>
+            <p>تعرض أعمار الديون الرصيد المتبقي اليوم لفواتير السنة المختارة. راجع تبويب الإقفال لمعرفة الرصيد في نهاية السنة.</p>
             <div class="olama-reg-aging-grid">
                 <div class="olama-reg-aging-card olama-reg-aging-card--30"><div class="olama-reg-aging-title"><?php esc_html_e( 'ظ…طھط£ط®ط± (1 - 30 ظٹظˆظ…)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_30'] ) ); ?></div></div>
                 <div class="olama-reg-aging-card olama-reg-aging-card--60"><div class="olama-reg-aging-title"><?php esc_html_e( 'ظ…طھط£ط®ط± (31 - 60 ظٹظˆظ…)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_60'] ) ); ?></div></div>

@@ -83,6 +83,9 @@ class Olama_Reg_Agreement_Invoice {
     }
 
     public static function save_due_schedule( int $agreement_id, array $lines, int $invoice_id = 0, bool $skip_lock_check = false, int $amendment_id = 0 ): bool|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $agreement = Olama_Reg_Agreement::get( $agreement_id );
@@ -317,6 +320,9 @@ class Olama_Reg_Agreement_Invoice {
         int $total_installments = 0,
         int $amendment_id = 0
     ): bool|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $agreement = Olama_Reg_Agreement::get( $agreement_id );
@@ -600,6 +606,9 @@ class Olama_Reg_Agreement_Invoice {
     }
 
     private static function transition( int $agreement_id, string $status ): bool|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $savepoint = 'olama_agreement_transition';
@@ -678,6 +687,9 @@ class Olama_Reg_Agreement_Invoice {
     }
 
     public static function generate_invoice( int $agreement_id, array $fee_ids = [] ): int|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $agreement = Olama_Reg_Agreement::get( $agreement_id );

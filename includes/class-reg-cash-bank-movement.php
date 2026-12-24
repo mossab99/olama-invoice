@@ -113,6 +113,9 @@ class Olama_Reg_Cash_Bank_Movement {
     }
 
     public static function record_transfer( int $from_account_id, int $to_account_id, float $amount, array $meta = [] ): int|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::posting( (string) ( $meta['transfer_date'] ?? current_time( 'Y-m-d' ) ) );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $policy = Olama_Reg_Payment_Policy::can_transfer_between_accounts( $from_account_id, $to_account_id );
@@ -149,6 +152,7 @@ class Olama_Reg_Cash_Bank_Movement {
         }
 
         $payload = [
+            'posting_year_id' => $period,
             'transfer_no'      => self::generate_transfer_no(),
             'from_account_id'  => $from_account_id,
             'to_account_id'    => $to_account_id,
@@ -251,7 +255,7 @@ class Olama_Reg_Cash_Bank_Movement {
         return $transfer_id;
     }
 
-    public static function get_transfers( int $limit = 20 ): array {
+    public static function get_transfers( int $limit = 20, int $year = 0 ): array {
         global $wpdb;
 
         self::maybe_create_transfer_table();
@@ -268,6 +272,7 @@ class Olama_Reg_Cash_Bank_Movement {
              LEFT JOIN " . self::t( 'olama_financial_accounts' ) . " fa ON fa.id = t.from_account_id
              LEFT JOIN " . self::t( 'olama_financial_accounts' ) . " ta ON ta.id = t.to_account_id
              LEFT JOIN {$wpdb->users} u ON u.ID = t.created_by
+             WHERE ($year=0 OR t.posting_year_id=$year)
              ORDER BY t.transfer_date DESC, t.id DESC
              LIMIT {$limit}"
         ) ?: [];
@@ -414,6 +419,9 @@ class Olama_Reg_Cash_Bank_Movement {
     }
 
     private static function record_movement( array $data ): int|\WP_Error {
+        $period = Olama_Reg_Fiscal_Year::posting( (string) ( $data['movement_date'] ?? current_time( 'Y-m-d' ) ) );
+        if ( is_wp_error( $period ) ) return $period;
+
         global $wpdb;
 
         $payload = [
@@ -461,7 +469,7 @@ class Olama_Reg_Cash_Bank_Movement {
         $session_id = (int) $payload['cash_session_id'];
         if ( $session_id && ! $wpdb->get_var( $wpdb->prepare(
             "SELECT id FROM " . self::t( 'olama_cash_sessions' ) . "
-             WHERE id = %d AND account_id = %d AND status = 'open' FOR UPDATE",
+             WHERE id = %d AND account_id = %d AND posting_year_id = $period AND status = 'open' FOR UPDATE",
             $session_id, $payload['account_id']
         ) ) ) {
             return new \WP_Error( 'session_not_open', __( 'جلسة الصندوق غير مفتوحة أو لا تتبع الحساب المحدد.', 'olama-registration' ) );
@@ -471,7 +479,7 @@ class Olama_Reg_Cash_Bank_Movement {
             return new \WP_Error( 'number_lock_failed', __( 'Could not reserve a movement number. Please try again.', 'olama-registration' ) );
         }
 
-        $payload = [ 'movement_no' => self::generate_movement_no() ] + $payload;
+        $payload = [ 'posting_year_id' => $period, 'movement_no' => self::generate_movement_no() ] + $payload;
 
         $result = $wpdb->insert( self::t( 'olama_cash_bank_movements' ), $payload );
         self::release_number_lock();
@@ -557,6 +565,7 @@ class Olama_Reg_Cash_Bank_Movement {
         $charset = $wpdb->get_charset_collate();
         $sql = "CREATE TABLE {$table} (
             id bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+            posting_year_id BIGINT UNSIGNED NULL,
             transfer_no varchar(50) NOT NULL,
             from_account_id bigint(20) UNSIGNED NOT NULL,
             to_account_id bigint(20) UNSIGNED NOT NULL,
