@@ -100,14 +100,6 @@ class Olama_Reg_Admin {
             [ $this, 'render_financial_accounts' ]
         );
 
-        add_submenu_page(
-            'olama-registration',
-            __( 'Custom Payments', 'olama-registration' ),
-            __( 'دفعات مخصصة', 'olama-registration' ),
-            'olama_manage_registration_payments',
-            'olama-registration-custom-payments',
-            [ $this, 'render_custom_payments' ]
-        );
 
         add_submenu_page(
             'olama-registration',
@@ -291,7 +283,7 @@ class Olama_Reg_Admin {
 
     public function render_custom_payments(): void {
         if ( ! current_user_can( 'olama_manage_registration_payments' ) && ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
-        include OLAMA_REG_PATH . 'admin/views/page-custom-payments.php';
+        include OLAMA_REG_PATH . 'admin/views/page-collect.php';
     }
 
     public function render_settlements(): void {
@@ -443,6 +435,10 @@ class Olama_Reg_Admin {
      * Intercept print actions early in admin_init to output pure HTML/CSS without WP Admin wrappers.
      */
     public function handle_print_actions(): void {
+        if (($_GET['page']??'')==='olama-registration-custom-payments') {
+            wp_safe_redirect(add_query_arg(['page'=>'olama-registration-payments','collect'=>1,'service'=>1]+array_intersect_key($_GET,array_flip(['family_uid','customer_uid'])),admin_url('admin.php')));
+            exit;
+        }
         if ( ! isset( $_GET['page'] ) || ! isset( $_GET['action'] ) ) {
             return;
         }

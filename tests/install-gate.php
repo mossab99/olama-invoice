@@ -210,6 +210,8 @@ must_pass(Olama_Reg_Cash_Session::close($sid,$pieces),'blind shortage');
 must_pass(is_wp_error(Olama_Reg_Cash_Session::close($sid,$pieces)),'immutable count');
 echo "PASS blind opening, shortage and cash correction with independent approval\n";
 
+require_once $plugin.'includes/class-reg-collection.php';
+Olama_Reg_Collection::install();
 require_once $plugin.'admin/class-reg-ajax.php';
 $hub=(new ReflectionClass(Olama_Reg_Ajax::class))->newInstanceWithoutConstructor();
 $panel=(new ReflectionMethod($hub,'hub_tile_dues'))->invoke($hub,'FTEST','family',1);

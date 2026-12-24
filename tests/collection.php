@@ -39,6 +39,8 @@ must_pass(is_wp_error(Batch::post($input)),'double submit');
 $ids=Batch::parts($batch['payment_id']);
 must_pass(count($ids)===2 && $wpdb->get_var("SELECT amount_paid FROM {$p}invoice_installments WHERE id=$first")==='0.00' && $wpdb->get_var("SELECT amount_paid FROM {$p}invoice_installments WHERE id=$last")==6,'exact selection');
 must_pass($wpdb->get_var("SELECT COUNT(*) FROM {$p}cash_bank_movements WHERE source_type='payment' AND source_id IN (".implode(',',$ids).")")==2,'movement per invoice');
+$grouped=Batch::collapse($wpdb->get_results("SELECT * FROM {$p}payments WHERE id IN (".implode(',',$ids).")"));
+must_pass(count($grouped)===1 && $grouped[0]->amount==10,'customer group');
 gate_request();
 must_pass(Olama_Reg_Billing_Payment::reverse(end($ids),'test reverse'),'reverse all');
 must_pass($wpdb->get_var("SELECT SUM(balance) FROM {$p}invoices WHERE id IN ($a,$b)")==24,'full reversal');

@@ -695,21 +695,7 @@ class Olama_Reg_Ajax
         if ( ! Olama_Reg_Payment_Policy::current_user_can_any( [ 'olama_record_payments' ] ) ) {
             wp_send_json_error(['message' => __('Unauthorized.', 'olama-registration')], 403);
         }
-        if (($_POST['method']??'')==='cheque') {
-            $id=Olama_Reg_Cheque_Book::receive($_POST);
-            if (is_wp_error($id)) wp_send_json_error(['message'=>$id->get_error_message()]);
-            wp_send_json_success(['cheque_id'=>$id,'message'=>'تم استلام الشيك بانتظار التحصيل.']);
-        }
-        $result = Olama_Reg_Billing_Payment::record($_POST);
-
-        if (is_wp_error($result)) {
-            wp_send_json_error(['message' => $result->get_error_message()]);
-        }
-
-        wp_send_json_success([
-            'message' => __('Payment recorded successfully.', 'olama-registration'),
-            'payment_id' => $result,
-        ]);
+        wp_send_json_error(['message'=>'استخدم شاشة قبض دفعة الموحدة.'],410);
     }
 
     public function ajax_reverse_payment(): void
@@ -868,200 +854,8 @@ class Olama_Reg_Ajax
         if (array_intersect_key($_POST, array_flip($blocked))) {
             wp_send_json_error(['message'=>'استخدم فاتورة العقد لتحصيل الرسوم.'], 403);
         }
-        $valid = Olama_Reg_Payment_Policy::validate_references($_POST);
-        if (is_wp_error($valid)) wp_send_json_error(['message'=>$valid->get_error_message()], 400);
-        global $wpdb;
-
-        $family_uid = sanitize_text_field($_POST['family_uid'] ?? '');
-        $student_uids = isset($_POST['student_uids']) && is_array($_POST['student_uids']) ? array_map('sanitize_text_field', $_POST['student_uids']) : [];
-        $service_type = sanitize_text_field($_POST['service_type'] ?? '');
-        $amount = (float) ($_POST['amount'] ?? 0);
-        $discount = (float) ($_POST['discount'] ?? 0);
-        $fee_template = absint($_POST['fee_template_id'] ?? 0);
-        $payment_meth = sanitize_text_field($_POST['payment_method'] ?? 'cash');
-        $ref=trim(sanitize_text_field($_POST['reference']??''));
-        if (in_array($payment_meth,['online','bank_transfer'],true)) {
-            $valid=Olama_Reg_Finance::reference($payment_meth,Olama_Reg_Cash_Bank_Movement::get_default_account_id_for_method($payment_meth),$ref);
-            if (is_wp_error($valid)) wp_send_json_error(['message'=>$valid->get_error_message()],422);
-        }
-        $is_external = !empty($_POST['is_external']) || !empty($_POST['is_external_customer']);
-        $ext_customer = absint($_POST['ext_customer_id'] ?? 0);
-
-        $template_items = [];
-        if ($fee_template) {
-            $template_obj = Olama_Reg_Billing_Fees::get_template($fee_template);
-            if ($template_obj && !empty($template_obj->items)) {
-                $template_items = $template_obj->items;
-            }
-        }
-
-        $items = [];
-        $total_amount = 0;
-
-        if (!$is_external) {
-            if (!$family_uid || empty($student_uids) || !$service_type || $amount <= 0) {
-                wp_send_json_error(['message' => __('بيانات غير مكتملة. تأكد من تحديد الطلاب وتحديد قيمة الدفعة.', 'olama-registration')]);
-            }
-
-            $per_child_discount = $discount;
-            // Build line items
-            foreach ($student_uids as $s_uid) {
-                $student = Olama_Reg_Student::get_student($s_uid);
-                $s_name = $student ? trim($student->student_name) : $s_uid;
-
-                if (!empty($template_items)) {
-                    foreach ($template_items as $t) {
-                        $t_desc = is_object($t) ? $t->description : $t['description'];
-                        $t_amt = is_object($t) ? $t->amount : $t['amount'];
-                        $items[] = [
-                            'student_uid' => $student->student_uid ?? $s_uid,
-                            'description' => sprintf('%s - %s', $t_desc, $s_name),
-                            'quantity' => 1,
-                            'unit_price' => (float)$t_amt,
-                        ];
-                    }
-                } else {
-                    $items[] = [
-                        'student_uid' => $student->student_uid ?? $s_uid,
-                        'description' => sprintf('%s - %s', $service_type, $s_name),
-                        'quantity' => 1,
-                        'unit_price' => $amount,
-                    ];
-                }
-            }
-
-            $num_children = count($student_uids);
-            if (!empty($template_items)) {
-                $total_amount = $num_children * $amount;
-            } else {
-                $total_amount = max(0, $num_children * ($amount - $discount));
-            }
-            $discount_for_invoice = $num_children * $discount;
-        } else {
-            if (!$ext_customer || !$service_type || $amount <= 0) {
-                wp_send_json_error(['message' => __('بيانات غير مكتملة. تأكد من تحديد نوع الخدمة وقيمة الدفعة.', 'olama-registration')]);
-            }
-
-            // Use CUST-uid as family_uid for external customers (not EXT-{id})
-            $customer = Olama_Reg_Customer::get($ext_customer);
-            $family_uid = $customer ? $customer->customer_uid : ('CUST-' . str_pad($ext_customer, 4, '0', STR_PAD_LEFT));
-
-            // Children come as array of child IDs (from DB checkboxes)
-            $child_ids_raw = isset($_POST['child_ids']) && is_array($_POST['child_ids'])
-                ? array_map('absint', $_POST['child_ids'])
-                : [];
-
-            // Also handle newly typed children (quick-add during payment)
-            $new_children_raw = json_decode(stripslashes($_POST['new_children'] ?? '[]'), true);
-            if (is_array($new_children_raw)) {
-                foreach ($new_children_raw as $nc) {
-                    $nc_name = sanitize_text_field($nc['name'] ?? '');
-                    if ($nc_name) {
-                        $new_child_id = Olama_Reg_Child::add($ext_customer, [
-                            'child_name' => $nc_name,
-                            'grade' => sanitize_text_field($nc['grade'] ?? ''),
-                        ]);
-                        if (!is_wp_error($new_child_id)) {
-                            $child_ids_raw[] = $new_child_id;
-                        }
-                    }
-                }
-            }
-
-            if (!empty($child_ids_raw)) {
-                foreach ($child_ids_raw as $child_id) {
-                    $child = Olama_Reg_Child::get($child_id);
-                    if (!$child || (int)$child->customer_id!==$ext_customer)
-                        wp_send_json_error(['message'=>'الطفل لا يتبع العميل.'],422);
-                    if (!empty($template_items)) {
-                        foreach ($template_items as $t) {
-                            $t_desc = is_object($t) ? $t->description : $t['description'];
-                            $t_amt = is_object($t) ? $t->amount : $t['amount'];
-                            $items[] = [
-                                'description' => sprintf('%s - %s', $t_desc, $child->child_name),
-                                'quantity' => 1,
-                                'unit_price' => (float)$t_amt,
-                                'ext_child_id' => $child->id,
-                            ];
-                        }
-                    } else {
-                        $items[] = [
-                            'description' => sprintf('%s - %s', $service_type, $child->child_name),
-                            'quantity' => 1,
-                            'unit_price' => $amount,
-                            'ext_child_id' => $child->id,
-                        ];
-                    }
-                }
-                $num_children = count($child_ids_raw);
-                if (!empty($template_items)) {
-                    $total_amount = $num_children * $amount;
-                } else {
-                    $total_amount = max(0, $num_children * ($amount - $discount));
-                }
-                $discount_for_invoice = $num_children * $discount;
-            } else {
-                // Payment for the customer directly (no children)
-                if (!empty($template_items)) {
-                    foreach ($template_items as $t) {
-                        $t_desc = is_object($t) ? $t->description : $t['description'];
-                        $t_amt = is_object($t) ? $t->amount : $t['amount'];
-                        $items[] = [
-                            'description' => sprintf('%s', $t_desc),
-                            'quantity' => 1,
-                            'unit_price' => (float)$t_amt,
-                        ];
-                    }
-                } else {
-                    $items[] = [
-                        'description' => $service_type,
-                        'quantity' => 1,
-                        'unit_price' => $amount,
-                    ];
-                }
-                if (!empty($template_items)) {
-                    $total_amount = $amount;
-                } else {
-                    $total_amount = max(0, $amount - $discount);
-                }
-                $discount_for_invoice = $discount;
-            }
-        }
-
-        $academic_year_id = Olama_Reg_Fiscal_Year::active();
-
-        // 1. Create a single Invoice containing all items
-        $invoice_data = [
-            'family_uid' => $family_uid,
-            'academic_year_id' => $academic_year_id,
-            'fee_template_id' => $fee_template ?: null,
-            'issue_date' => date('Y-m-d'),
-            'status' => 'issued',
-            'notes' => 'رسوم خدمة إضافية: ' . $service_type,
-            'items' => $items,
-            'discount' => isset($discount_for_invoice) ? $discount_for_invoice : $discount,
-        ];
-
-        if ($is_external) {
-            $invoice_data['ext_customer_id'] = $ext_customer;
-            // If there is only one child, we can set ext_child_id for clearer reporting
-            if (count($items) === 1 && !empty($items[0]['ext_child_id'])) {
-                $invoice_data['ext_child_id'] = $items[0]['ext_child_id'];
-            }
-            $invoice_data['notes'] = 'رسوم خدمة: ' . $service_type;
-        }
-
-        $invoice_data['due_date']=sanitize_text_field($_POST['due_date']??'');
-        $result=Olama_Reg_Finance::collectService($invoice_data,[
-            'payment_date'=>current_time('Y-m-d'),'method'=>$payment_meth,'reference'=>$ref,
-            'bank_name'=>$_POST['bank_name']??'','cheque_due'=>$_POST['cheque_due']??'',
-            'notes'=>'دفعة خدمة إضافية: '.$service_type,
-        ]);
-        if (is_wp_error($result)) wp_send_json_error(['message'=>$result->get_error_message()]);
-        wp_send_json_success($result+['message'=>isset($result['cheque_id'])?'تم استلام الشيك بانتظار التحصيل.':'تم تسجيل الفاتورة وإصدار السند بنجاح.']);
+        wp_send_json_error(['message'=>'استخدم شاشة قبض دفعة الموحدة.'],410);
     }
-
-    // ── Settlement Receipts ───────────────────────────────────────────────────
 
     public function ajax_create_settlement(): void
     {
@@ -2340,7 +2134,9 @@ class Olama_Reg_Ajax
             elseif (!$next) $next=$row;
         }
         $scope=Olama_Reg_Cash_Session::blind()?' AND r.received_by='.(int)get_current_user_id():'';
-        $recent=$wpdb->get_results("SELECT r.payment_no code,r.payment_date day,r.amount FROM {$p}payments r JOIN {$p}invoices i ON i.id=r.invoice_id WHERE $where AND r.status IN ('posted','reversed') $scope ORDER BY r.payment_date DESC,r.id DESC LIMIT 5");
+        $recent=$wpdb->get_results("SELECT r.id,r.payment_no code,r.payment_date day,r.amount FROM {$p}payments r JOIN {$p}invoices i ON i.id=r.invoice_id WHERE $where AND r.status IN ('posted','reversed') $scope ORDER BY r.payment_date DESC,r.id DESC LIMIT 500");
+        $recent=array_slice(Olama_Reg_Collection::collapse($recent?:[]),0,5);
+        foreach($recent as $r) $r->code=$r->payment_no??$r->code;
         $pending=$wpdb->get_results("SELECT r.check_no code,r.due_date day,r.amount FROM {$p}cheque_book r JOIN {$p}invoices i ON i.id=r.invoice_id WHERE $where AND r.status IN ('received','deposited') ORDER BY day");
         $balance=number_format((float)($summary->remaining??0),2);
         ob_start(); ?>
@@ -2763,6 +2559,7 @@ class Olama_Reg_Ajax
             )
         );
 
+        $rows=Olama_Reg_Collection::collapse($rows?:[]);
         if (! $rows) {
             return ['html' => $this->hub_empty_state(
                 __('لا توجد سندات قبض مسجلة', 'olama-registration'),

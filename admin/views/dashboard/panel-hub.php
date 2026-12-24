@@ -195,14 +195,6 @@ $tiles = [
                 <span class="dashicons dashicons-clipboard" aria-hidden="true"></span>
                 <?php _e( 'تسوية', 'olama-registration' ); ?>
             </a>
-            <a href="#"
-               id="os-hub-qaction-custom-payment"
-               class="button button-small os-hub-qaction"
-               title="<?php esc_attr_e( 'دفعة مخصصة', 'olama-registration' ); ?>"
-               aria-label="<?php esc_attr_e( 'إصدار دفعة مخصصة', 'olama-registration' ); ?>">
-                <span class="dashicons dashicons-plus-alt" aria-hidden="true"></span>
-                <?php _e( 'دفعة مخصصة', 'olama-registration' ); ?>
-            </a>
         </div>
 
         <!-- Phase 4: Academic Year Selector -->

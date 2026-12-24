@@ -10,7 +10,7 @@ $tab = $page === $reports ? sanitize_key($_GET['report_tab'] ?? 'dashboard') : '
 $groups = [
     'الخدمات والعملاء'=>['home'=>'admin-home','hub'=>'store','contacts'=>'groups'],
     'العقود والفوترة'=>['agreements'=>'media-document','invoices'=>'media-text','fees'=>'list-view'],
-    'القبض والحسابات'=>['payments'=>'money-alt','custom-payments'=>'plus-alt2','financial-accounts'=>'bank',
+    'القبض والحسابات'=>['payments'=>'money-alt','financial-accounts'=>'bank',
         'cash-sessions'=>'calculator','payment-review'=>'controls-repeat','settlements'=>'yes-alt'],
     'الإدارة'=>['settings'=>'admin-generic'],
 ];

@@ -11,7 +11,23 @@ $action = sanitize_text_field($_GET['action'] ?? '');
 $payment_id = absint($_GET['id'] ?? 0);
 
 // ── RECEIPT PRINT VIEW ────────────────────────────────────────────────────────
+if (!empty($_GET['collect']) || $action==='new') {
+    require __DIR__.'/page-collect.php';
+    return;
+}
 if ($action === 'print_receipt' && $payment_id) {
+    $ids=Olama_Reg_Collection::parts($payment_id);
+    if (!$ids) wp_die('تعذر تحديد السند');
+    if (count($ids)>1) {
+        $p=$wpdb->prefix.'olama_';
+        $parts=$wpdb->get_results("SELECT r.*,i.invoice_number FROM {$p}payments r JOIN {$p}invoices i ON i.id=r.invoice_id WHERE r.id IN (".implode(',',$ids).") ORDER BY r.id");
+        if (count($parts)!==count($ids) || (Olama_Reg_Cash_Session::blind() && $parts[0]->received_by!=get_current_user_id())) wp_die('غير متاح');
+        $r=$parts[0];
+        echo '<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>سند</title><body><h1>'.esc_html("سند $r->payment_no").'</h1><p>'.esc_html("$r->family_uid · $r->payment_date · $r->method · $r->status · $r->reference").'</p><table><tr><th>الفاتورة</th><th>القيمة</th></tr>';
+        foreach($parts as $part) echo '<tr><td>'.esc_html($part->invoice_number).'</td><td>'.esc_html($part->amount).'</td></tr>';
+        echo '</table><h2>الإجمالي '.number_format(array_sum(array_column($parts,'amount')),2).' د.أ</h2><button onclick="window.print()">طباعة</button></body></html>';
+        exit;
+    }
     $receipt = Olama_Reg_Billing_Payment::generate_receipt_data($payment_id);
     if (empty($receipt)) {
         wp_die(esc_html__('Receipt data not found.', 'olama-registration'));
@@ -300,6 +316,7 @@ if (!empty($params)) {
 ?>
 <?php
 // Aggregate totals for the current filter
+ $payments=Olama_Reg_Collection::collapse($payments);
 $_pay_total_query = "SELECT COALESCE(SUM(p.amount),0)
           FROM " . $wpdb->prefix . "olama_payments p
           LEFT JOIN " . $wpdb->prefix . "olama_invoices i ON i.id = p.invoice_id

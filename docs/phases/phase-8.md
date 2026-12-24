@@ -1,0 +1,6 @@
+
+# Collection
+Collection class, transaction services and selection tables preserve chosen installments through immediate posting, deferred confirmation and cheque clearance. Groups use the first receipt number and one part per invoice. Subsequent bank references use an invoice suffix. Group corrections blocked. Printing and family statements aggregate parts. Per-invoice detail and historic receipt snapshots remain individual. Admin routes, hub, JS and views retire old entry points.
+Ten package scenarios passed including separate concurrent PHP operators, trigger failure and replay. Deferred methods and cheques limited to one invoice. Standalone service supports one description, no multi-child template builder. Live external customer and printing untested. Install after 7, confirm group table creation and review access before enabling collection. Rollback to 7 only before any group or deferred selection exists. Otherwise freeze posting and forward fix to avoid individual reversal.
+
+Gate passed with 188 regression checks plus two ZIP activation and role integration checks. PHP and JavaScript syntax passed. Ledger comparison showed no unintended changes. Upgrade simulation uses synthetic tables. No deployed site testing.

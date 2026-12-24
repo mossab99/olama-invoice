@@ -102,7 +102,18 @@
         open('all');
     });
 })();
-
-window.addEventListener('load',()=>{
-    if(new URLSearchParams(location.search).get('collect')==='1') document.getElementById('olama-reg-open-general-payment-btn')?.click();
-});
+document.addEventListener('click',function(e){
+    const b=e.target.closest('#olama-reg-open-general-payment-btn,.olama-reg-pay-invoice-trigger,.os-hub-pay-invoice-btn,#os-hub-qaction-payment,#os-hub-qaction-custom-payment');
+    if(!b || b.disabled || b.getAttribute('aria-disabled')==='true') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const url=new URL('admin.php',location.href);
+    url.searchParams.set('page','olama-registration-payments');
+    url.searchParams.set('collect','1');
+    for(const key of ['family_uid','customer_uid']){
+        const value=new URLSearchParams(location.search).get(key);
+        if(value) url.searchParams.set(key,value);
+    }
+    if(b.dataset.id) url.searchParams.set('invoice',b.dataset.id);
+    location.assign(url);
+},true);
