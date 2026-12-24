@@ -13,3 +13,5 @@ Phase 2 gate passed. finance/phase-2 tag v2.3.0 with 182 regression checks and t
 Phase 3 gate passed. finance/phase-3 tag v2.4.0 with 185 regression checks and two package checks. ZIP in Downloads/Olama-finance-releases. Collect service invoices atomically and validate contract and student ownership
 
 Phase 4 gate passed. finance/phase-4 tag v2.5.0 with 185 regression checks and two package checks. ZIP in Downloads/Olama-finance-releases. Expose cheque intake, due list, transitions, legacy report and closing disclosure
+
+Phase 5 gate passed. finance/phase-5 tag v2.6.0 with 188 regression checks and two package checks. ZIP in Downloads/Olama-finance-releases. Require independently approved and locked cash corrections and restrict receipt payloads

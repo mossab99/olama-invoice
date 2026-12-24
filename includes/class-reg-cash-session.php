@@ -554,7 +554,8 @@ class Olama_Reg_Cash_Session {
             $wpdb->esc_like( $base ) . '%'
         ) );
 
-        $next = 1;
+        // Reserve the historical reconciliation hold identifier on new installations.
+        $next = $base==='CSH-2026-' ? 2 : 1;
         if ( preg_match( '/^' . preg_quote( $base, '/' ) . '(\d+)$/', $latest, $matches ) ) {
             $next = (int) $matches[1] + 1;
         }

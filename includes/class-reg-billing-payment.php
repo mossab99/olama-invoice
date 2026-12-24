@@ -806,7 +806,7 @@ class Olama_Reg_Billing_Payment {
         $account = null;
         if ( ! empty( $payment->account_id ) ) {
             $account = $wpdb->get_row( $wpdb->prepare(
-                "SELECT * FROM " . self::t( 'olama_financial_accounts' ) . " WHERE id = %d",
+                "SELECT id,account_name,account_code,type,currency FROM " . self::t( 'olama_financial_accounts' ) . " WHERE id = %d",
                 (int) $payment->account_id
             ) );
         }
@@ -814,7 +814,7 @@ class Olama_Reg_Billing_Payment {
         $cash_session = null;
         if ( ! empty( $payment->cash_session_id ) ) {
             $cash_session = $wpdb->get_row( $wpdb->prepare(
-                "SELECT * FROM " . self::t( 'olama_cash_sessions' ) . " WHERE id = %d",
+                "SELECT id,session_no,session_date FROM " . self::t( 'olama_cash_sessions' ) . " WHERE id = %d",
                 (int) $payment->cash_session_id
             ) );
         }

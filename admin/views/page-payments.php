@@ -243,7 +243,9 @@ $correction=null;
 $correct_id=absint($_GET['correct_method']??0);
 if ($correct_id && isset($_POST['save_correction'])) {
     check_admin_referer('correct_payment_'.$correct_id);
-    $correction=Olama_Reg_Payment_Correction::change($correct_id,sanitize_key($_POST['old_method']??''),
+    $correction=($_POST['old_method']??'')==='cash'
+        ? Olama_Reg_Payment_Correction::request($correct_id,absint($_POST['new_account']??0),wp_unslash($_POST['new_reference']??''),wp_unslash($_POST['correction_reason']??''))
+        : Olama_Reg_Payment_Correction::change($correct_id,sanitize_key($_POST['old_method']??''),
         absint($_POST['new_account']??0),wp_unslash($_POST['new_reference']??''),wp_unslash($_POST['correction_reason']??''));
 }
 $active_period=Olama_Reg_Fiscal_Year::active();
@@ -330,8 +332,21 @@ $_pay_total = ! empty( $params )
         </div>
     </div>
 
-    <?php if ($correction===true) : ?>
-        <div role="status" class="notice notice-success inline"><p>تم تصحيح طريقة الدفع وحركة الحساب وتسجيل التغيير. قد يختفي السند من نتائج طريقة الدفع السابقة.</p></div>
+    <?php if (current_user_can('olama_approve_payment_correction')):
+    if (isset($_POST['ticket'])) {
+        check_admin_referer('cash_fix');
+        $decision=Olama_Reg_Payment_Correction::approve(absint($_POST['ticket']),isset($_POST['decline']));
+        echo esc_html(is_wp_error($decision)?$decision->get_error_message():'تم تسجيل القرار');
+    }
+    $p=$wpdb->prefix.'olama_';
+    foreach ($wpdb->get_results("SELECT q.*,r.payment_no,r.amount FROM {$p}billing_audit q JOIN {$p}payments r ON r.id=q.entity_id WHERE q.action='cash_fix_requested' AND q.actor_id<>".(int)get_current_user_id()." AND NOT EXISTS (SELECT 1 FROM {$p}billing_audit d WHERE d.entity_type='cash_fix' AND d.entity_id=q.id)") as $q):
+    $d=json_decode($q->after_state); ?>
+    <form method="post"><?php wp_nonce_field('cash_fix'); Olama_Reg_Request::field(); ?>
+    <input type="hidden" name="ticket" value="<?= (int)$q->id ?>">
+    <?= esc_html("تصحيح نقدي · $q->payment_no · $q->amount · $d->target #$d->account · $d->reference · $d->reason") ?>
+    <button>اعتماد</button><button name="decline">رفض</button></form>
+    <?php endforeach; endif; if ($correction===true) : ?>
+        <div role="status" class="notice notice-success inline"><p>تم تسجيل العملية. تصحيح النقد ينتظر موافقة مستخدم آخر.</p></div>
     <?php elseif ($correct_id && $can_correct) : ?>
         <?php if (is_wp_error($correction)) echo '<div class="notice notice-error inline"><p>'.esc_html($correction->get_error_message()).'</p></div>';
         $selected_payment=$wpdb->get_row("SELECT * FROM {$wpdb->prefix}olama_payments WHERE id=$correct_id");
@@ -358,7 +373,7 @@ $_pay_total = ! empty( $params )
                 </label>
                 <label>مرجع الدفع غير النقدي <input name="new_reference" maxlength="150"></label>
                 <p><label>سبب التصحيح <input class="regular-text" name="correction_reason" required></label></p>
-                <button class="button button-primary" name="save_correction" value="1">تأكيد التصحيح</button>
+                <button class="button button-primary" name="save_correction" value="1">إرسال التصحيح</button>
                 <a class="button" href="<?php echo esc_url(remove_query_arg('correct_method')); ?>">إلغاء</a>
             </div>
         </form>

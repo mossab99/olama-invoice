@@ -13,7 +13,7 @@ with ThreadPoolExecutor(4) as workers:
     list(workers.map(lint,(*root.rglob('*.php'),*root.rglob('*.js'))))
 print('Syntax passed')
 run('git','diff','--check')
-for name in ('agreement-integrity','navigation','customer-audit','fiscal-year-mysql','finance-roles'):
+for name in ('agreement-integrity','navigation','customer-audit','fiscal-year-mysql','finance-roles','blind'):
     output=run('php','tests/'+name+'.php')
     if not output.count('PASS') or any(word in output for word in ('Warning:','Fatal error','FAIL')):sys.exit(output)
     print(name,output.count('PASS'))
