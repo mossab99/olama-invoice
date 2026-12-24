@@ -7,6 +7,26 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 class Olama_Reg_Cash_Session {
 
+    public const VALUES=[5000,2000,1000,500,100,50,25];
+
+    public static function countCash(array $pieces): ?int {
+        if (count($pieces)!==count(self::VALUES)) return null;
+        $sum=0;
+        foreach(self::VALUES as $value) {
+            $qty=$pieces[$value]??null;
+            if ((!is_int($qty)&&!is_string($qty)) || !preg_match('/^[0-9]{1,6}$/D',(string)$qty)) return null;
+            $sum+=$value*(int)$qty;
+        }
+        return $sum;
+    }
+
+    public static function blind(): bool {
+        global $wpdb;
+        $id=(int)get_current_user_id();
+        if (!$id || !current_user_can('olama_review_cash_session') || Olama_Reg_Custody::account($id) || $wpdb->last_error) return true;
+        return !!$wpdb->get_var("SELECT 1 FROM {$wpdb->prefix}olama_cash_sessions WHERE (cashier_id=$id OR closed_by=$id) AND status<>'closed' LIMIT 1") || !!$wpdb->last_error;
+    }
+
     private static function t( string $name ): string {
         global $wpdb;
         return $wpdb->prefix . $name;
@@ -49,7 +69,7 @@ class Olama_Reg_Cash_Session {
         $cashier_id = absint( $data['cashier_id'] ?? get_current_user_id() );
         $date = self::sanitize_date( $data['session_date'] ?? current_time( 'Y-m-d' ) );
         $opening_raw = isset( $data['opening_balance'] ) ? trim( (string) $data['opening_balance'] ) : '';
-        $opening = is_numeric( $opening_raw ) ? round( (float) $opening_raw, 2 ) : null;
+        $opening = preg_match('/^\d+(?:\.\d{1,2})?$/D',$opening_raw) ? round( (float) $opening_raw, 2 ) : null;
         $notes = sanitize_textarea_field( $data['notes'] ?? '' );
 
         if ( ! $account_id || ! $cashier_id ) {
@@ -88,14 +108,6 @@ class Olama_Reg_Cash_Session {
 
             $reference = self::get_opening_reference_balance( $account_id, $date );
             $opening_difference = round( $opening - $reference, 2 );
-            if ( abs( $opening_difference ) >= 0.01 ) {
-                if ( empty( $data['opening_variance_acknowledged'] ) ) {
-                    return new \WP_Error( 'opening_variance_not_acknowledged', __( 'Confirm the opening cash difference before opening the session.', 'olama-registration' ) );
-                }
-                if ( $notes === '' ) {
-                    return new \WP_Error( 'opening_variance_notes_required', __( 'Explain the opening cash difference before opening the session.', 'olama-registration' ) );
-                }
-            }
 
             if ( ! self::acquire_number_lock() ) {
                 return new \WP_Error( 'number_lock_failed', __( 'Could not reserve a cash session number. Please try again.', 'olama-registration' ) );
@@ -161,7 +173,11 @@ class Olama_Reg_Cash_Session {
                 $wpdb->query( 'ROLLBACK' );
                 return $result;
             }
-            if ( self::log_audit( 'cash_session', $session_id, $result, $session, self::get( $session_id ) )
+            $after=self::get($session_id);
+            if (is_array($result)) {
+                [$result,$after->denominations]=$result;
+            }
+            if ( $after && self::log_audit( 'cash_session', $session_id, $result, $session, $after )
                 && false !== $wpdb->query( 'COMMIT' ) ) return true;
         } catch ( \Throwable $e ) {
             error_log( 'Cash session transition failed: ' . $e->getMessage() );
@@ -175,6 +191,12 @@ class Olama_Reg_Cash_Session {
             global $wpdb;
             $policy = Olama_Reg_Payment_Policy::can_close_cash_session( $session );
             if ( is_wp_error( $policy ) ) return $policy;
+            $pieces=is_array($actual_closing_balance)?$actual_closing_balance:null;
+            if ($pieces!==null || PHP_SAPI!=='cli') {
+                $cents=self::countCash($pieces??[]);
+                if ($cents===null) return new WP_Error('count','أدخل عدداً صحيحاً لكل فئة.');
+                $actual_closing_balance=$cents/100;
+            }
             $actual_raw = trim( (string) $actual_closing_balance );
             if ( $actual_raw === '' || ! is_numeric( $actual_raw ) ) {
                 return new \WP_Error( 'actual_count_required', __( 'Enter the physical cash counted before closing the session.', 'olama-registration' ) );
@@ -190,9 +212,6 @@ class Olama_Reg_Cash_Session {
             }
             $difference = round( $actual - $totals['expected'], 2 );
             $notes = sanitize_textarea_field( $notes );
-            if ( abs( $difference ) >= 0.01 && $notes === '' ) {
-                return new \WP_Error( 'closing_variance_notes_required', __( 'Explain the cash shortage or excess before closing the session.', 'olama-registration' ) );
-            }
 
             $updated = $wpdb->update(
                 self::t( 'olama_cash_sessions' ),
@@ -214,7 +233,7 @@ class Olama_Reg_Cash_Session {
                 [ 'id' => $session_id, 'status' => $status ]
             );
             if ( $updated !== 1 ) return new \WP_Error( 'db_error', 'تعذر حفظ الجرد.' );
-            return $status === 'open' ? 'cash_session_closed' : 'cash_session_recounted';
+            return [$status === 'open' ? 'cash_session_closed' : 'cash_session_recounted',$pieces];
         } );
     }
 
@@ -243,7 +262,7 @@ class Olama_Reg_Cash_Session {
             }
 
             $notes = sanitize_textarea_field( $notes );
-            if ( abs( (float) $session->difference_amount ) >= 0.01 && $notes === '' ) {
+            if ( (abs((float)$session->difference_amount)>=0.01 || abs((float)($session->opening_difference_amount??0))>=0.01) && $notes === '' ) {
                 return new \WP_Error( 'review_notes_required', __( 'Add a review note for a session with a cash difference.', 'olama-registration' ) );
             }
 
@@ -266,7 +285,7 @@ class Olama_Reg_Cash_Session {
                 $closing_variance = round( (float) ( $session->difference_amount ?? 0 ), 2 );
 
                 foreach ( [
-                    [ 'phase' => 'opening', 'difference' => $opening_variance, 'notes' => (string) ( $session->opening_notes ?? '' ) ],
+                    [ 'phase' => 'opening', 'difference' => $opening_variance, 'notes' => $notes ],
                     [ 'phase' => 'closing', 'difference' => $closing_variance, 'notes' => $notes ?: (string) ( $session->closing_notes ?? '' ) ],
                 ] as $variance ) {
                     if ( abs( $variance['difference'] ) < 0.01 ) {

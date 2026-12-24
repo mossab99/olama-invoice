@@ -4,52 +4,6 @@
 
     const R = olamaReg; // config injected by wp_localize_script
 
-    function cashAmount(value) {
-        const amount = parseFloat(value);
-        return Number.isFinite(amount) ? amount : 0;
-    }
-
-    function syncCashOpeningReconciliation($form) {
-        const reference = cashAmount($form.find('[name="account_id"] option:selected').data('reference-balance'));
-        const rawActual = $form.find('[name="opening_balance"]').val();
-        const hasActual = rawActual !== '';
-        const difference = cashAmount(rawActual) - reference;
-        const hasDifference = hasActual && Math.abs(difference) >= 0.01;
-        const $variance = $form.find('.os-cash-opening-variance');
-        const $acknowledgement = $variance.find('[name="opening_variance_acknowledged"]');
-
-        $form.find('.os-cash-reference-balance').text(reference.toFixed(2));
-        $form.find('.os-cash-opening-variance-value').text(difference.toFixed(2));
-        $variance.prop('hidden', !hasDifference);
-        $acknowledgement.prop('required', hasDifference);
-        if (!hasDifference) {
-            $acknowledgement.prop('checked', false);
-        }
-        $form.find('[name="notes"]').prop('required', hasDifference);
-    }
-
-    $(document).on('input change', '.os-cash-session-open-form [name="account_id"], .os-cash-session-open-form [name="opening_balance"]', function () {
-        syncCashOpeningReconciliation($(this).closest('form'));
-    });
-
-    $(document).on('input', '.os-cash-session-close-form [name="actual_closing_balance"]', function () {
-        const $form = $(this).closest('form');
-        const rawActual = $(this).val();
-        const difference = cashAmount(rawActual) - cashAmount($form.data('expected'));
-        const hasDifference = rawActual !== '' && Math.abs(difference) >= 0.01;
-
-        $form.find('.os-cash-closing-variance')
-            .prop('hidden', rawActual === '')
-            .find('strong')
-            .text(difference.toFixed(2));
-        $form.find('[name="notes"]').prop('required', hasDifference);
-    });
-
-    $(function () {
-        $('.os-cash-session-open-form').each(function () {
-            syncCashOpeningReconciliation($(this));
-        });
-    });
 
     // ── Utilities ────────────────────────────────────────────────────────────
 

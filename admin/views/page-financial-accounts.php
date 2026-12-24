@@ -1,4 +1,5 @@
 <?php
+if (defined("ABSPATH") && Olama_Reg_Cash_Session::blind()) wp_die("هذه الصفحة للمراجعة فقط.");
 /**
  * Financial accounts and transfers.
  */

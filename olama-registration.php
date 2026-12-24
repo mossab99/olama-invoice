@@ -3,7 +3,7 @@
  * Plugin Name: Olama Family Billing
  * Plugin URI:  https://olama.online/olama-registration
  * Description: Family-centric billing and invoicing system for Olama School. Family and student data is provided by Olama Core.
- * Version:     2.5.0
+ * Version:     2.6.0
  * Author:      د. مصعب الحنيطي
  * Author URI:  https://olama.online
  * Text Domain: olama-registration
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
-define( 'OLAMA_REG_VERSION',             '2.5.0' );
+define( 'OLAMA_REG_VERSION',             '2.6.0' );
 define( 'OLAMA_REG_MIN_SCHOOL_VERSION',  '2.3.9' );
 define( 'OLAMA_REG_MIN_CORE_VERSION',    '0.6.3' );
 define( 'OLAMA_REG_MIN_USERS_VERSION',   '0.6.1' );

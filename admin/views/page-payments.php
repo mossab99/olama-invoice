@@ -252,7 +252,8 @@ $posting_year = absint($_GET['year_id'] ?? Olama_Reg_Fiscal_Year::active());
 $filter_method = sanitize_text_field($_GET['method'] ?? '');
 $search_q = sanitize_text_field($_GET['s'] ?? '');
 
-$where = "1=1";
+$blind=Olama_Reg_Cash_Session::blind();
+$where = $blind?'p.received_by='.(int)get_current_user_id():'1=1';
 $params = [];
 
 if ($posting_year) {
@@ -317,11 +318,11 @@ $_pay_total = ! empty( $params )
             <?php esc_html_e('سجل السندات والمدفوعات المستلمة', 'olama-registration'); ?>
         </h1>
         <div style="display:flex; gap:12px; align-items:center;">
-            <span class="olama-reg-uid-badge olama-reg-uid-badge--lg"
+            <?php if (!$blind): ?><span class="olama-reg-uid-badge olama-reg-uid-badge--lg"
                 style="background:linear-gradient(135deg,#2E7D32,#1B5E20);">
                 <?php echo esc_html(number_format((float) $_pay_total, 2)); ?>
                 <?php esc_html_e('إجمالي المحصل', 'olama-registration'); ?>
-            </span>
+            </span><?php endif; ?>
             <button class="olama-reg-btn olama-reg-btn--primary" id="olama-reg-open-general-payment-btn">
                 <span class="dashicons dashicons-plus"></span>
                 <?php esc_html_e('تسجيل دفعة', 'olama-registration'); ?>
