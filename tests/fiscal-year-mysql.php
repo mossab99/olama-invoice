@@ -246,6 +246,7 @@ try {
     check(Olama_Reg_Payment_Correction::change(3,'online',1,'','correct again')===true
         && $wpdb->get_var("SELECT expected_closing_balance FROM {$prefix}cash_sessions WHERE id=2")==350,'restore cash to original open session');
     require __DIR__.'/phase-one-cash.php';
+    require __DIR__.'/phase-two-cash.php';
 } finally {
     foreach ($created as $table) sql("DROP TABLE IF EXISTS @$table");
 }

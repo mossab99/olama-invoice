@@ -55,9 +55,12 @@ $money = static function ( $amount ): string {
         <button class="button">تصفية التحويلات</button>
     </form>
     <div class="olama-reg-page-header">
-        <h1><span class="dashicons dashicons-bank"></span> <?php esc_html_e( 'الحسابات المالية وأدوات الإصلاح', 'olama-registration' ); ?></h1>
+        <h1><span class="dashicons dashicons-bank"></span> <?php esc_html_e( 'الحسابات المالية ومطابقة الحركات', 'olama-registration' ); ?></h1>
     </div>
 
+    <?php if (current_user_can('olama_manage_financial_accounts') && current_user_can('olama_review_cash_session')) {
+        include __DIR__.'/partial-unlinked-cash.php';
+    } ?>
     <?php if ( $notice ) : ?>
         <div class="notice notice-success is-dismissible"><p><?php echo esc_html( $notice ); ?></p></div>
     <?php endif; ?>
