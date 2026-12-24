@@ -21,6 +21,11 @@ final class Olama_Reg_Finance {
             self::ensure($id);
             $row=Olama_Reg_Billing_Invoice::get_invoice($id);
             self::ensure($row && $row->balance>0);
+            if (($payment['method']??'')==='cheque') {
+                $cheque=Olama_Reg_Cheque_Book::receive(['invoice_id'=>$id,'amount'=>$row->balance]+$payment);
+                self::ensure($cheque);
+                return ['invoice_id'=>$id,'cheque_id'=>$cheque];
+            }
             $receipt=Olama_Reg_Billing_Payment::record(['invoice_id'=>$id,'amount'=>$row->balance]+$payment);
             self::ensure($receipt);
             return ['invoice_id'=>$id,'payment_id'=>$receipt];

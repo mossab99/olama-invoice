@@ -122,3 +122,53 @@ if (!is_wp_error($result) || Olama_Reg_Reconciliation::compare($baseline,Olama_R
 $ok=Olama_Reg_Billing_Invoice::create($service);
 if(is_wp_error($ok)) throw new Exception($ok->get_error_message());
 echo "PASS service creation, foreign student denial and receipt failure rollback\n";
+
+require_once $plugin.'includes/class-reg-cheque-book.php';
+require_once $plugin.'includes/class-reg-receipt-statement.php';
+Olama_Reg_Cheque_Book::install();
+foreach (['olama_manage_cheques','olama_reverse_payments'] as $cap) wp_get_current_user()->add_cap($cap);
+$p=$prefix.'olama_';
+$wpdb->insert($p.'financial_accounts',['account_name'=>'Bank','type'=>'bank','currency'=>'JOD','account_code'=>'TEST-BANK','is_active'=>1,'opening_balance'=>0,'posting_year_id'=>1]);
+$bank=$wpdb->insert_id;
+$cheque=['invoice_id'=>$ok,'reference'=>'CHK-TEST','bank_name'=>'Test','cheque_due'=>'2026-09-05','payment_date'=>'2026-09-02','amount'=>'10.00'];
+function gate_request(){$_POST['finance_request_id']=wp_generate_uuid4();}
+function must_pass($v,$label){if(is_wp_error($v)||!$v)throw new Exception($label.' '.(is_wp_error($v)?$v->get_error_message():''));return $v;}
+gate_request();
+must_pass(is_wp_error(Olama_Reg_Cheque_Book::receive($cheque+['account_id'=>$bank])),'premature bank');
+gate_request();
+$cid=must_pass(Olama_Reg_Cheque_Book::receive($cheque),'receive');
+$act=static function($state,$date,$bank=0)use($cid){gate_request();return Olama_Reg_Cheque_Book::transition($cid,$state,$date,$bank,'test');};
+must_pass(is_wp_error($act('cleared','2026-09-05')),'no skipping deposit');
+must_pass($act('deposited','2026-09-04',$bank),'deposit');
+must_pass(Olama_Reg_Billing_Invoice::get_invoice($ok)->balance==12 && Olama_Reg_Cash_Bank_Movement::get_account_balance($bank)==0,'no early credit');
+must_pass($act('cleared','2026-09-06'),'clear');
+must_pass(Olama_Reg_Billing_Invoice::get_invoice($ok)->balance==2 && Olama_Reg_Cash_Bank_Movement::get_account_balance($bank)==10,'credit once');
+must_pass(is_wp_error($act('cleared','2026-09-07')),'duplicate clear');
+must_pass($act('returned',current_time('Y-m-d')),'return');
+must_pass(Olama_Reg_Billing_Invoice::get_invoice($ok)->balance==12 && Olama_Reg_Cash_Bank_Movement::get_account_balance($bank)==0,'restore balances');
+echo "PASS cheque receipt, deposit, clearance and return balances\n";
+
+foreach (['cancelled','bounced'] as $terminal) {
+    gate_request();
+    $new=must_pass(Olama_Reg_Cheque_Book::receive(['reference'=>$terminal]+$cheque),'new');
+    gate_request();
+    must_pass(Olama_Reg_Cheque_Book::transition($new,$terminal,'2026-09-04',0,'reason'),'terminal');
+    gate_request();
+    must_pass(is_wp_error(Olama_Reg_Cheque_Book::transition($new,'deposited','2026-09-05',$bank)),'terminal lock');
+}
+gate_request();
+$new=must_pass(Olama_Reg_Cheque_Book::receive(['reference'=>'NEXT']+$cheque),'cross period cheque');
+gate_request();
+must_pass(Olama_Reg_Cheque_Book::transition($new,'deposited','2026-09-05',$bank),'deposit prior');
+must_pass(!$wpdb->get_var("SELECT COUNT(*) FROM {$p}payments WHERE status IN ('pending_review','draft')"),'no closing blocker');
+$wpdb->query("UPDATE {$p}academic_years SET is_active=0,lifecycle_status='closed',end_date='2026-09-30'");
+$wpdb->query("INSERT INTO {$p}academic_years VALUES(2,'NEXT','NEXT','2026-10-01','2027-08-31',1,'open')");
+$wpdb->query("UPDATE {$p}core_academic_context SET academic_year_id=2");
+gate_request();
+must_pass(Olama_Reg_Cheque_Book::transition($new,'cleared','2026-10-03'),'clear later');
+must_pass($wpdb->get_var("SELECT posting_year_id FROM {$p}payments WHERE reference='NEXT'")==2,'year of clearance');
+echo "PASS cancellation, bounce, terminal locks and next-year clearance\n";
+
+$legacyId=$wpdb->get_var("SELECT id FROM {$p}cheques WHERE check_no='NEXT'");
+must_pass(is_wp_error(Olama_Reg_Payment_Method_Details::transition_cheque((int)$legacyId,'deposit')),'legacy command cannot rewrite new cheque');
+echo "PASS legacy command blocked for cleared cheque\n";

@@ -99,6 +99,7 @@ class Olama_Reg_Billing_Payment {
         $method = sanitize_text_field( $data['method'] ?? 'cash' );
         if ( ! in_array( $method, $valid_methods, true ) ) $method = 'cash';
 
+        if ($method==='cheque' && !Olama_Reg_Cheque_Book::settling()) return new WP_Error('cheque','استخدم سجل الشيكات.');
         $reference = sanitize_text_field( $data['reference'] ?? $data['transfer_reference'] ?? $data['transaction_id'] ?? $data['check_no'] ?? $data['cheque_no'] ?? '' );
         if ( $method === 'cheque' && $reference === '' ) {
             return new \WP_Error( 'missing_cheque_number', __( 'رقم الشيك مطلوب عند اختيار الدفع بالشيك.', 'olama-registration' ) );
@@ -119,8 +120,6 @@ class Olama_Reg_Billing_Payment {
         if ( $method === 'bank_transfer' && get_option( 'olama_bank_transfer_immediate_posting', '1' ) !== '1' ) {
             $default_status = 'pending_review';
         } elseif ( $method === 'online' && get_option( 'olama_epayment_immediate_posting', '1' ) !== '1' ) {
-            $default_status = 'pending_review';
-        } elseif ( $method === 'cheque' && get_option( 'olama_cheque_financial_effect', 'on_receive' ) === 'on_clear' ) {
             $default_status = 'pending_review';
         }
 
@@ -292,6 +291,10 @@ class Olama_Reg_Billing_Payment {
             return new \WP_Error( 'not_found', __( 'Payment not found.', 'olama-registration' ) );
         }
 
+        if ($payment->method==='cheque' && !Olama_Reg_Cheque_Book::settling()) {
+            $tracked=$wpdb->get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}olama_cheque_book WHERE payment_id=%d",$id));
+            if ($tracked || $wpdb->last_error) return new WP_Error('cheque','استخدم إرجاع الشيك بعد التحصيل.');
+        }
         $policy = self::can_reverse_payment( $payment );
         if ( is_wp_error( $policy ) ) {
             return $policy;

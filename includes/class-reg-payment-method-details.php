@@ -172,6 +172,9 @@ class Olama_Reg_Payment_Method_Details {
             return new \WP_Error( 'unauthorized_cheque_action', __( 'You are not allowed to manage cheques.', 'olama-registration' ) );
         }
 
+        if ($wpdb->get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}olama_cheque_book WHERE payment_id=%d",$cheque->payment_id)) || $wpdb->last_error) {
+            return new WP_Error('tracked_cheque','استخدم سجل الشيكات لهذه العملية.');
+        }
         $payment = self::get_payment( (int) $cheque->payment_id );
         if ( ! $payment ) {
             return new \WP_Error( 'payment_not_found', __( 'Payment not found.', 'olama-registration' ) );
