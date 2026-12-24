@@ -104,6 +104,10 @@ foreach (['olama_approve_agreement_amendment','olama_post_agreement_amendment','
     }
     check(is_wp_error(Olama_Reg_Agreement_Amendment::cancel_fee_and_post(1, [])) && $before === $wpdb->num_queries, "cancel denied before writes without $denied");
 }
+require_once dirname(__DIR__).'/includes/class-reg-agreement-fees.php';
+$denied='olama_cancel_financial_agreement';
+$before=$wpdb->num_queries;
+check(is_wp_error(Olama_Reg_Agreement_Fees::cancel_fee_item(7,1,[])) && $before===$wpdb->num_queries,'direct cancellation blocked before queries');
 unset($denied);
 $r = Olama_Reg_Agreement_Amendment::post(1);
 if (is_wp_error($r)) throw new Exception($r->get_error_message());

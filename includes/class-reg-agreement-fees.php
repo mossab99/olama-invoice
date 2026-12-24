@@ -387,6 +387,9 @@ class Olama_Reg_Agreement_Fees {
      * Safe fee item cancellation workflow (accounting-aware)
      */
     public static function cancel_fee_item( int $agreement_id, int $fee_id, array $args ): array|\WP_Error {
+        if (!current_user_can('olama_cancel_financial_agreement')) {
+            return new \WP_Error('forbidden','لا تملك صلاحية إلغاء الرسوم.');
+        }
         $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
         if ( is_wp_error( $period ) ) return $period;
 

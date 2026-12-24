@@ -143,7 +143,7 @@ class Olama_Reg_Ajax
             'olama_reg_agr_search_payer'               => [ 'olama_manage_registration_agreements' ],
             'olama_reg_agr_get_participants'           => [ 'olama_manage_registration_agreements' ],
             'olama_reg_agr_save_fee'                  => [ 'olama_manage_registration_agreements' ],
-            'olama_reg_agr_delete_fee'                => [ 'olama_manage_registration_agreements', 'olama_cancel_financial_agreement' ],
+            'olama_reg_agr_delete_fee'                => [ 'olama_cancel_financial_agreement' ],
             'olama_reg_agr_add_clause'                => [ 'olama_manage_registration_agreements' ],
             'olama_reg_agr_save_clause'               => [ 'olama_manage_registration_agreements' ],
             'olama_reg_agr_delete_clause'             => [ 'olama_manage_registration_agreements' ],
@@ -859,7 +859,7 @@ class Olama_Reg_Ajax
     public function ajax_save_custom_payment(): void
     {
         $this->guard();
-        $blocked = ['linked_agreement_id','linked_fee_ids','from_agreement','agreement_id','fee_ids','agreement_fee_id'];
+        $blocked = ['linked_agreement_id','linked_fee_ids','from_agreement','agreement_id','fee_ids','agreement_fee_id','linked_fee_id','fee_id','agreement_fee_ids','contract_id','linked_contract_id'];
         if (array_intersect_key($_POST, array_flip($blocked))) {
             wp_send_json_error(['message'=>'استخدم فاتورة العقد لتحصيل الرسوم.'], 403);
         }
