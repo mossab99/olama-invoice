@@ -3,3 +3,5 @@
 Phase 1 passed. Branch finance/phase-1, tag v2.2.3, local Downloads/Olama-finance-releases/olama-invoice-2.2.3.zip. 152 checks and two integration checks passed. No real data used.
 
 Next gate is Phase 2. No deployment, merge or role assignments on site.
+
+Phase 2a stopped at 7390a67 under the roadmap's money-conflict condition. Synthetic reproduction confirms two incompatible source balances. See docs/phases/phase-2.md. No transfer exception, account reassignment, hold release or later phase has been implemented. Next action is to resolve the authority for the correction balance. The full Phase 2 gate has not passed. No Phase 2 tag or installable release exists.
