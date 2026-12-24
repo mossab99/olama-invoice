@@ -65,6 +65,7 @@ final class Olama_Reg_Cheque_Book {
                     if ($next==='cleared') {
                         Books::ensure($date>=$r->due_date,'لم يحن استحقاق الشيك.');
                         $payment=Olama_Reg_Billing_Payment::record(['invoice_id'=>$r->invoice_id,'payment_date'=>$date,
+                            'selected_dues'=>class_exists('Olama_Reg_Collection')?Olama_Reg_Collection::selection('cheque',(int)$r->id):null,
                             'method'=>'cheque','amount'=>$r->amount,'account_id'=>$r->account_id,'reference'=>$r->check_no,
                             'due_date'=>$r->due_date,'check_date'=>$r->received_on,'bank_name'=>$r->bank_name]);
                         Books::ensure($payment);

@@ -220,3 +220,6 @@ include $plugin.'admin/views/page-home.php';
 $home=ob_get_clean();
 must_pass(str_contains($home,'سندات اليوم') && !str_contains($home,'جلسات تنتظر'),'home cashier scope');
 echo "PASS hub due reconciliation and home scope\n";
+
+require_once $plugin.'includes/class-reg-collection.php';
+require __DIR__.'/collection.php';

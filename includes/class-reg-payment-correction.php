@@ -53,7 +53,7 @@ final class Olama_Reg_Payment_Correction {
     }
 
     public static function eligible(object $r): bool {
-        return $r->status==='posted' && $r->amount>0 && isset(self::TYPES[$r->method])
+        return (!class_exists('Olama_Reg_Collection') || count(Olama_Reg_Collection::parts((int)$r->id))===1) && $r->status==='posted' && $r->amount>0 && isset(self::TYPES[$r->method])
             && empty($r->reversed_payment_id) && empty($r->oracle_receipt_id)
             && $r->oracle_sync_status==='not_required';
     }

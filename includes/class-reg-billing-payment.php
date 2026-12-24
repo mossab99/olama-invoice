@@ -235,7 +235,7 @@ class Olama_Reg_Billing_Payment {
         }
 
         if ( $status === 'posted' ) {
-            if ( ! self::allocate_to_installments( $payment_id )
+            if ( ! self::allocate_to_installments( $payment_id, $data['selected_dues']??null )
                 || ! Olama_Reg_Billing_Invoice::recalculate_totals( $invoice_id ) ) {
                 self::release_number_lock();
                 $wpdb->query( 'ROLLBACK' );
@@ -281,6 +281,11 @@ class Olama_Reg_Billing_Payment {
      * Reverse a payment by inserting a negative counterpart and recalculating installments.
      */
     public static function reverse( int $id, string $notes = '' ): int|\WP_Error {
+        if (class_exists('Olama_Reg_Collection') && !Olama_Reg_Collection::reversing()) {
+            $parts=Olama_Reg_Collection::parts($id);
+            if (!$parts) return new WP_Error('parts','تعذر التحقق من السند.');
+            if (count($parts)>1) return Olama_Reg_Collection::reverse($id,$notes);
+        }
         $period = Olama_Reg_Fiscal_Year::posting( current_time( 'Y-m-d' ) );
         if ( is_wp_error( $period ) ) return $period;
 
@@ -502,7 +507,7 @@ class Olama_Reg_Billing_Payment {
      * Allocate a payment to the oldest unpaid installments first.
      * Carries over remainder to subsequent installments.
      */
-    public static function allocate_to_installments( int $payment_id ): bool {
+    public static function allocate_to_installments( int $payment_id, ?array $plan=null ): bool {
         global $wpdb;
 
         $payment = self::get_payment_row( $payment_id );
@@ -513,17 +518,20 @@ class Olama_Reg_Billing_Payment {
 
         $details = self::resolve_allocation_details( (int) $payment->invoice_id );
 
+        if ($plan===null && class_exists('Olama_Reg_Collection')) $plan=Olama_Reg_Collection::selection('payment',$payment_id);
+        if ($plan!==null && (!$plan || array_sum($plan)!==Olama_Reg_Finance::cents($remaining))) return false;
         // Get unpaid/partial installments ordered oldest first
         $installments = $wpdb->get_results( $wpdb->prepare(
             "SELECT * FROM " . self::t( 'olama_invoice_installments' ) . "
              WHERE invoice_id = %d
                AND status IN ('pending','unpaid','partial','partially_paid','overdue')
-             ORDER BY installment_no ASC",
+             ORDER BY installment_no ASC FOR UPDATE",
             (int) $payment->invoice_id
         ) );
 
         if ( $wpdb->last_error ) return false;
         if ( empty( $installments ) ) {
+            if ($plan!==null && !isset($plan[0])) return false;
             if ( false === $wpdb->insert( self::t( 'olama_payment_allocations' ), [
                 'payment_id'      => $payment_id,
                 'invoice_id'      => (int) $payment->invoice_id,
@@ -544,7 +552,9 @@ class Olama_Reg_Billing_Payment {
             $outstanding = (float) $inst->amount_due - (float) $inst->amount_paid;
             if ( $outstanding <= 0 ) continue;
 
-            $apply = min( $remaining, $outstanding );
+            if ($plan!==null && !isset($plan[$inst->id])) continue;
+            $apply = $plan===null?min($remaining,$outstanding):$plan[$inst->id]/100;
+            if ($apply<=0 || round($outstanding,2)<$apply) return false;
             $new_paid = round( (float) $inst->amount_paid + $apply, 2 );
             $remaining = round( $remaining - $apply, 2 );
 
@@ -611,7 +621,7 @@ class Olama_Reg_Billing_Payment {
         $installments = $wpdb->get_results( $wpdb->prepare(
             "SELECT * FROM " . self::t( 'olama_invoice_installments' ) . "
              WHERE invoice_id = %d
-             ORDER BY installment_no ASC",
+             ORDER BY installment_no ASC FOR UPDATE",
             $invoice_id
         ) );
 
