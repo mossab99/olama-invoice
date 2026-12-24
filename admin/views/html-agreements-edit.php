@@ -265,8 +265,8 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
     </nav>
 
     <nav class="nav-tab-wrapper wp-clearfix os-nav-tabs olama-contract-tabs">
-        <a href="#tab-header" class="nav-tab nav-tab-active"><?php esc_html_e('ملخص العقد', 'olama-registration'); ?></a>
-        <a href="#tab-data" class="nav-tab"><?php esc_html_e('بيانات العقد', 'olama-registration'); ?></a>
+        <a href="#tab-header" class="nav-tab <?= !$is_new?"nav-tab-active":"" ?>"><?php esc_html_e('ملخص العقد', 'olama-registration'); ?></a>
+        <a href="#tab-data" class="nav-tab <?= $is_new?"nav-tab-active":"" ?>"><?php esc_html_e('بيانات العقد', 'olama-registration'); ?></a>
         <a href="#tab-fees" class="nav-tab <?php echo $is_new ? 'os-disabled' : ''; ?>"><?php esc_html_e('الرسوم', 'olama-registration'); ?></a>
         <a href="#tab-installments" class="nav-tab <?php echo $is_new ? 'os-disabled' : ''; ?>"><?php esc_html_e('الأقساط والاستحقاقات', 'olama-registration'); ?></a>
         <a href="#tab-payments" class="nav-tab <?php echo $is_new ? 'os-disabled' : ''; ?>"><?php esc_html_e('الدفعات والسندات', 'olama-registration'); ?></a>
@@ -274,7 +274,7 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
         <a href="#tab-activity" class="nav-tab <?php echo $is_new ? 'os-disabled' : ''; ?>"><?php esc_html_e('سجل النشاط', 'olama-registration'); ?></a>
     </nav>
 
-    <div class="os-tab-content active" id="tab-header">
+    <div class="os-tab-content <?= !$is_new?"active":"" ?>" id="tab-header" style="<?= $is_new?"display:none":"" ?>">
         <div class="olama-reg-section olama-contract-panel">
             <?php if ($has_financial_impact): ?>
                 <div class="olama-lock-alert">
@@ -310,7 +310,7 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
         </div>
     </div>
 
-    <div class="os-tab-content" id="tab-data" style="display:none;">
+    <div class="os-tab-content <?= $is_new?"active":"" ?>" id="tab-data" style="<?= !$is_new?"display:none":"" ?>">
         <div class="olama-reg-section">
             <form id="os-form-agreement-header" style="margin:0;">
                 <input type="hidden" name="id" value="<?php echo esc_attr($agreement->id); ?>">
