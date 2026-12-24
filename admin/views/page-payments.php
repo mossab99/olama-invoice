@@ -256,6 +256,7 @@ $search_q = sanitize_text_field($_GET['s'] ?? '');
 
 $blind=Olama_Reg_Cash_Session::blind();
 $where = $blind?'p.received_by='.(int)get_current_user_id():'1=1';
+if (!empty($_GET['missing'])) $where.=" AND p.method IN ('online','bank_transfer') AND TRIM(COALESCE(p.reference,''))=''";
 $params = [];
 
 if ($posting_year) {

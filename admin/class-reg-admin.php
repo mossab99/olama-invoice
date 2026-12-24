@@ -153,6 +153,10 @@ class Olama_Reg_Admin {
             'olama-registration-settings',
             [ $this, 'render_settings' ]
         );
+        add_submenu_page('olama-registration','الرئيسية','الرئيسية','olama_access_registration','olama-registration-home',static function(){
+            if (!current_user_can('olama_access_registration')) wp_die('غير مصرح');
+            require OLAMA_REG_PATH.'admin/views/page-home.php';
+        });
         // Capture registered links before dashboard customizations hide the sidebar.
         global $submenu;
         foreach ($submenu['olama-registration'] ?? [] as $item) {

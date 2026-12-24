@@ -44,6 +44,7 @@ foreach ([false,true] as $limited) {
         if (!str_contains($html,'aria-current="page"')) throw new Exception($slug);
         if ($limited && (str_contains($html,'report_tab') || str_contains($html,'registration-settings'))) throw new Exception('Restricted link');
         if ($slug==='olama-registration-reports') {
+            if (!str_contains($html,'registration-home')) throw new Exception('missing home');
             if (!str_contains($html,'قبض دفعة') || !str_contains($html,'العقود والفواتير')) throw new Exception('modern navigation missing');
             if (substr_count($html,'year_id=7')<12 || !str_contains($html,'report_tab=journal"')) throw new Exception('Year routing');
             if (in_array('--html',$argv,true)) echo $html;
