@@ -103,6 +103,7 @@ try {
     sql("INSERT INTO @payments VALUES(1,1,1,800,'posted')");
     sql("INSERT INTO @payment_allocations VALUES(1,1,800)");
     sql("INSERT INTO @cash_bank_movements VALUES(1,1,1,'payment','in',800,'posted')");
+    sql("ALTER TABLE @payments ADD reversed_payment_id int");
     FY::install();
     FY::install();
     check(get_option('olama_invoice_fiscal_schema_v1') && $wpdb->get_var("SELECT COUNT(*) FROM {$prefix}fiscal_events")==1,'idempotent migration');
@@ -124,7 +125,7 @@ try {
     check(is_wp_error(FY::guard('invoice',1)) && FY::collectible(2,1) && !FY::collectible(1,2),'prior invoice locked but collectible');
     check(is_wp_error(FY::posting('2027-05-31')) && FY::posting('2027-07-01')===1,'period boundaries');
     sql("INSERT INTO @invoices(id,total,status,academic_year_id) VALUES(2,900,'issued',1)");
-    sql("INSERT INTO @payments VALUES(2,1,1,200,'posted',1),(3,2,1,300,'posted',1)");
+    sql("INSERT INTO @payments(id,invoice_id,account_id,amount,status,posting_year_id) VALUES(2,1,1,200,'posted',1),(3,2,1,300,'posted',1)");
     sql("INSERT INTO @payment_allocations VALUES(2,2,200),(3,3,300)");
     sql("INSERT INTO @cash_bank_movements VALUES(2,1,2,'payment','in',200,'posted',1),(3,1,3,'payment','in',300,'posted',1)");
     sql("UPDATE @invoices SET total=1001 WHERE id=1");
@@ -134,7 +135,7 @@ try {
     check(FY::summary(2)['closing']===200.0 && $now['opening']===200.0 && $now['closing']===600.0 && $now['prior_collections']===200.0,'prior debt collected once');
     check($now['accounts'][0]['opening']==850 && $now['accounts'][0]['closing']==1350,'cash carry forward');
     $wpdb->users=$prefix.'users';
-    sql("ALTER TABLE @payments ADD payment_date date, ADD payment_no varchar(20), ADD received_by int, ADD cash_session_id int, ADD method varchar(20), ADD reversed_payment_id int");
+    sql("ALTER TABLE @payments ADD payment_date date, ADD payment_no varchar(20), ADD received_by int, ADD cash_session_id int, ADD method varchar(20)");
     sql("ALTER TABLE @financial_accounts ADD account_code varchar(20), ADD type varchar(20)");
     sql("ALTER TABLE @cash_sessions ADD session_no varchar(20)");
     sql("ALTER TABLE @cash_bank_movements ADD movement_date date");

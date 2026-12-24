@@ -285,7 +285,10 @@ final class Olama_Reg_Fiscal_Year {
                    FROM {$p}cash_bank_movements WHERE posting_year_id=$year AND source_type='payment' AND status='posted'
                    GROUP BY source_id,account_id) m ON m.source_id=p.id AND m.account_id=p.account_id
                 WHERE p.posting_year_id=$year AND COALESCE(p.status,'') IN ('','posted','reversed')
-                AND (i.id IS NULL OR i.status IN ('cancelled','draft') OR m.n IS NULL OR m.n!=1 OR m.amount!=p.amount OR al.amount IS NULL OR al.amount!=p.amount)",
+                AND (i.id IS NULL OR i.status='draft' OR (i.status='cancelled' AND NOT EXISTS (
+                    SELECT 1 FROM {$p}payments opposite WHERE opposite.invoice_id=p.invoice_id AND opposite.account_id=p.account_id
+                      AND opposite.amount=-p.amount AND ((p.status='reversed' AND opposite.status='posted' AND opposite.reversed_payment_id=p.id)
+                      OR (opposite.status='reversed' AND p.status='posted' AND p.reversed_payment_id=opposite.id)))) OR m.n IS NULL OR m.n!=1 OR m.amount!=p.amount OR al.amount IS NULL OR al.amount!=p.amount)",
         ];
         foreach ($checks as $label=>$sql) {
             $count = $wpdb->get_var($sql);

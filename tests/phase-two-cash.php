@@ -106,3 +106,5 @@ check(is_wp_error(Finance::reference('online',2,'')),'online reference mandatory
 check(is_wp_error(Finance::reference('bank_transfer',3,'')),'bank reference mandatory');
 sql("UPDATE @payments SET reference='Test-Ref',method='online',account_id=2 WHERE id=201");
 check(is_wp_error(Finance::reference('online',2,' test-ref ')) && Finance::reference('bank_transfer',3,'Test-Ref')===true,'reference unique per account');
+
+require __DIR__.'/billing-rules.php';
