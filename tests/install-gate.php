@@ -102,6 +102,7 @@ if ($run('preview')['before']!=$plan['before']) throw new Exception('rollback');
 echo "PASS actual Olama Users registry and role round trip\n";
 
 class Olama_Reg_Academic_Year_Context {
+    static function current(){return (object)['year_name'=>'NEXT'];}
     static function core_study_year($id){return '2026-2027';}
     static function assert_writable($id){return true;}
 }
@@ -185,7 +186,7 @@ must_pass(Olama_Reg_Cash_Session::blind(),'admin cashier blind');
 gate_request();
 $pid=must_pass(Olama_Reg_Billing_Payment::record(['invoice_id'=>$ok,'payment_date'=>'2026-10-05','amount'=>1,'method'=>'cash']),'receipt');
 gate_request();
-class Olama_Reg_Family { static function get_family($uid){return (object)['family_uid'=>$uid];} }
+class Olama_Reg_Family { static function get_family($uid){return (object)['family_uid'=>$uid,'family_name'=>'Test'];} }
 $dto=Olama_Reg_Billing_Payment::generate_receipt_data($pid);
 must_pass(!empty($dto['cash_session']) && !isset($dto['cash_session']->expected_closing_balance) && !isset($dto['account']->opening_balance),'safe receipt payload');
 must_pass(Olama_Reg_Payment_Correction::request($pid,$bank,'NEWREF','mistake'),'cash request');
@@ -225,3 +226,13 @@ echo "PASS hub due reconciliation and home scope\n";
 
 require_once $plugin.'includes/class-reg-collection.php';
 require __DIR__.'/collection.php';
+
+if (!function_exists('olama_core')) { function olama_core(){return new class {
+    function read_models(){return $this;}
+    function table($name){global $wpdb;return $wpdb->prefix.'fixture_'.$name;}
+};} }
+require_once $plugin.'includes/class-reg-billing-reports.php';
+require_once $plugin.'includes/class-reg-reports-desk.php';
+$wpdb->query("CREATE TABLE {$prefix}fixture_families (id int,family_uid varchar(50),oracle_family_id varchar(50),sponsor_full_name varchar(50),father_name varchar(50),mother_name varchar(50))");
+require __DIR__.'/reports.php';
+require __DIR__.'/render.php';
