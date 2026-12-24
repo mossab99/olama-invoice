@@ -68,6 +68,24 @@ global $wpdb;
 $years = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}olama_academic_years ORDER BY start_date DESC");
 
 $method_labels = Olama_Reg_Billing_Reports::get_method_labels();
+$money = static function ( $amount ): string {
+    return number_format( (float) $amount, 2 );
+};
+
+$year_label = __( 'ط¬ظ…ظٹط¹ ط§ظ„ط£ط¹ظˆط§ظ… ط§ظ„ط¯ط±ط§ط³ظٹط©', 'olama-registration' );
+foreach ( $years as $y ) {
+    if ( (int) $y->id === (int) $year_id ) {
+        $year_label = $y->year_name;
+        break;
+    }
+}
+
+$build_url = static function ( array $args = [] ): string {
+    return esc_url( add_query_arg( $args, admin_url( 'admin.php' ) ) );
+};
+
+// The journal and year-end view run their own queries.
+if (!in_array($active_tab,['journal','fiscal','collection'],true) || $action !== '') :
 $available_methods = Olama_Reg_Billing_Reports::get_available_payment_methods();
 $cashiers = Olama_Reg_Billing_Reports::get_cashier_options();
 $financial_accounts = Olama_Reg_Billing_Reports::get_financial_account_options();
@@ -149,22 +167,6 @@ $cheque_report = Olama_Reg_Billing_Reports::get_cheques_report( [
     'status' => sanitize_key( $_GET['cheque_status'] ?? '' ),
 ] );
 $cheque_rows = $cheque_report['rows'];
-
-$money = static function ( $amount ): string {
-    return number_format( (float) $amount, 2 );
-};
-
-$year_label = __( 'ط¬ظ…ظٹط¹ ط§ظ„ط£ط¹ظˆط§ظ… ط§ظ„ط¯ط±ط§ط³ظٹط©', 'olama-registration' );
-foreach ( $years as $y ) {
-    if ( (int) $y->id === (int) $year_id ) {
-        $year_label = $y->year_name;
-        break;
-    }
-}
-
-$build_url = static function ( array $args = [] ): string {
-    return esc_url( add_query_arg( $args, admin_url( 'admin.php' ) ) );
-};
 
 if ( $action === 'print_family_statement' ) {
     echo Olama_Reg_Statement_View::render($statement_report, true);
@@ -366,6 +368,8 @@ $monthly = Olama_Reg_Billing_Reports::get_monthly_collections( $year_id );
 $methods = Olama_Reg_Billing_Reports::get_payment_method_breakdown( $year_id );
 $aging   = Olama_Reg_Billing_Reports::get_aging_receivables( $year_id );
 
+endif;
+
 if ( ! function_exists( 'olama_reg_render_cash_register_table' ) ) {
 function olama_reg_render_cash_register_table( array $rows, array $method_labels, callable $money ): void {
     ?>
@@ -483,6 +487,8 @@ function olama_reg_statement_text( string $key ): string {
     <div id="olama-reg-notice" class="olama-reg-notice" style="display:none;"></div>
 
     <div class="olama-reg-report-tabs no-print">
+        <a class="<?php echo $active_tab==='collection'?'active':''; ?>" href="<?php echo $build_url(['page'=>'olama-registration-reports','report_tab'=>'collection','year_id'=>$year_id]); ?>">تحصيل عقود العائلات</a>
+        <a class="<?php echo $active_tab==='journal'?'active':''; ?>" href="<?php echo $build_url(['page'=>'olama-registration-reports','report_tab'=>'journal','year_id'=>$year_id]); ?>">كشف الحركات اليومية</a>
         <a class="<?php echo $active_tab === 'fiscal' ? 'active' : ''; ?>" href="<?php echo $build_url(['page'=>'olama-registration-reports','report_tab'=>'fiscal','year_id'=>$year_id]); ?>">الإقفال وترحيل الذمم</a>
         <a class="<?php echo $active_tab === 'dashboard' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'dashboard', 'year_id' => $year_id ] ); ?>">
             <span class="dashicons dashicons-chart-bar"></span>
@@ -522,7 +528,11 @@ function olama_reg_statement_text( string $key ): string {
         </a>
     </div>
 
-    <?php if ($active_tab === 'fiscal') : ?>
+    <?php if ($active_tab === 'collection') : ?>
+        <?php require OLAMA_REG_PATH.'admin/views/partial-family-collection.php'; ?>
+    <?php elseif ($active_tab === 'journal') : ?>
+        <?php require OLAMA_REG_PATH.'admin/views/partial-journal.php'; ?>
+    <?php elseif ($active_tab === 'fiscal') : ?>
         <?php require OLAMA_REG_PATH . 'admin/views/partial-fiscal-year.php'; ?>
     <?php elseif ( $active_tab === 'cash_register' ) : ?>
         <div class="olama-reg-section">
@@ -1077,6 +1087,7 @@ function olama_reg_statement_text( string $key ): string {
                 <span class="dashicons dashicons-networking"></span>
                 <?php esc_html_e( 'طھط®طµظٹطµط§طھ ط§ظ„ط¯ظپط¹ط§طھ ط¹ظ„ظ‰ ط§ظ„ط£ظ‚ط³ط§ط·', 'olama-registration' ); ?>
             </h3>
+            <p>كل سطر يمثل تخصيصاً. قد يتكرر السند عند توزيعه على عدة أقساط. للجرد حسب السند استخدم كشف الحركات اليومية.</p>
             <div class="olama-reg-table-wrap">
                 <table class="olama-reg-fin-table">
                     <thead>

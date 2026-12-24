@@ -7,7 +7,10 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 
 class Olama_Reg_Admin {
 
+    private array $finance_pages = [];
+
     public function __construct() {
+        add_action('in_admin_header', [$this,'finance_navigation']);
         add_action( 'admin_menu',             [ $this, 'register_menu' ] );
         add_action( 'admin_enqueue_scripts',  [ $this, 'enqueue_assets' ] );
         add_action( 'admin_init',             [ $this, 'handle_print_actions' ] );
@@ -149,6 +152,38 @@ class Olama_Reg_Admin {
             'olama-registration-settings',
             [ $this, 'render_settings' ]
         );
+        // Capture registered links before dashboard customizations hide the sidebar.
+        global $submenu;
+        foreach ($submenu['olama-registration'] ?? [] as $item) {
+            if (str_starts_with($item[2],'olama-registration') && current_user_can($item[1])) {
+                $this->finance_pages[$item[2]] = wp_strip_all_tags($item[0]);
+            }
+        }
+    }
+
+    public function finance_navigation(): void {
+        $page = sanitize_key($_GET['page'] ?? '');
+        if (!isset($this->finance_pages[$page])) return;
+        $reports = 'olama-registration-reports';
+        ?>
+        <style>
+        .olama-map{margin:14px 20px 8px 0;padding:10px 14px;background:white;border:1px solid #dce2eb;border-radius:10px;color:#20213a}
+        .olama-map summary{cursor:pointer;font-weight:700;line-height:28px}
+        .olama-map a{display:inline-block;padding:6px 12px;margin:3px;color:#203458;background:#eef3fb;text-decoration:none;border-radius:6px}
+        .olama-map a:hover,.olama-map a[aria-current]{background:#21233f;color:white}
+        @media print{.olama-map{display:none}}
+        </style>
+        <nav dir="rtl" class="olama-map no-print" aria-label="التنقل في المالية">
+            <?php if (isset($this->finance_pages[$reports])) : ?>
+                <a style="float:left" href="<?php echo esc_url(admin_url("admin.php?page=$reports&report_tab=journal")); ?>">كشف اليوم</a>
+            <?php endif; ?>
+            <details><summary>خريطة المالية · <?php echo esc_html($this->finance_pages[$page]); ?></summary>
+                <?php foreach ($this->finance_pages as $slug=>$label) : ?>
+                    <a <?php if ($slug===$page) echo 'aria-current="page"'; ?> href="<?php echo esc_url(admin_url('admin.php?page='.$slug)); ?>"><?php echo esc_html($label); ?></a>
+                <?php endforeach; ?>
+            </details>
+        </nav>
+        <?php
     }
 
     // ── Page Renderers ────────────────────────────────────────────────────────

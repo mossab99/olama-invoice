@@ -237,6 +237,7 @@ class Olama_Reg_Billing_Reports {
 
     public static function get_method_labels(): array {
         return [
+            'reversal' => 'عكس سند',
             'cash'          => __( 'نقدي', 'olama-registration' ),
             'cheque'        => __( 'شيك بنكي', 'olama-registration' ),
             'online'        => __( 'دفع إلكتروني', 'olama-registration' ),
@@ -694,6 +695,75 @@ class Olama_Reg_Billing_Reports {
         }
         $summary['family_count'] = count( $families );
         return [ 'rows' => $rows, 'summary' => $summary, 'filters' => [ 'year_id' => $year_id, 'study_year' => $study_year, 'month' => $month, 'search' => $search ] ];
+    }
+
+    /** Current recovery of each contract cohort, including later receipts and signed reversals. */
+    public static function family_collection(int $year, string $search='', string $state=''): array {
+        global $wpdb;
+        $p = $wpdb->prefix.'olama_';
+        $families = olama_core()->read_models()->table('families');
+        $scope = $year ? $wpdb->prepare(' AND a.academic_year_id=%d',$year) : '';
+        // Resolve old fee-only links once per invoice. Direct agreement links take precedence.
+        $sql = "SELECT a.id contract_id,a.agreement_number,a.payer_id,a.oracle_family_id,
+            f.family_uid,f.oracle_family_id family_number,f.sponsor_full_name,f.father_name,f.mother_name,
+            f.father_mobile,f.mother_mobile,b.id invoice_id,b.billed,b.paid
+            FROM {$p}agreements a
+            LEFT JOIN {$families} f ON f.oracle_family_id=NULLIF(a.oracle_family_id,'')
+                OR (COALESCE(a.oracle_family_id,'')='' AND (f.family_uid=a.payer_id OR f.oracle_family_id=a.payer_id))
+            LEFT JOIN (
+                SELECT i.id,i.academic_year_id,COALESCE(NULLIF(i.agreement_id,0),links.contract_id) contract_id,
+                    i.total+COALESCE(adj.net,0) billed,COALESCE(pay.net,0) paid
+                FROM {$p}invoices i
+                LEFT JOIN (
+                    SELECT invoice_id,MIN(agreement_id) contract_id FROM (
+                        SELECT invoice_id,agreement_id FROM {$p}agreement_fees WHERE invoice_id>0 AND agreement_id>0
+                        UNION
+                        SELECT d.invoice_id,g.agreement_id FROM {$p}invoice_items d
+                        JOIN {$p}agreement_fees g ON g.id=d.agreement_fee_id WHERE g.agreement_id>0
+                    ) refs GROUP BY invoice_id HAVING COUNT(DISTINCT agreement_id)=1
+                ) links ON links.invoice_id=i.id
+                LEFT JOIN (SELECT invoice_id,SUM(IF(type='credit',-amount,amount)) net
+                    FROM {$p}invoice_adjustments WHERE status='issued' GROUP BY invoice_id) adj ON adj.invoice_id=i.id
+                LEFT JOIN (SELECT invoice_id,SUM(amount) net FROM {$p}payments
+                    WHERE COALESCE(status,'') IN ('','posted','reversed') GROUP BY invoice_id) pay ON pay.invoice_id=i.id
+                WHERE i.status NOT IN ('draft','cancelled')
+            ) b ON b.contract_id=a.id AND b.academic_year_id=a.academic_year_id
+            WHERE a.payer_type='family' AND a.status='completed' {$scope}
+            ORDER BY a.id,b.id";
+        $data=$wpdb->get_results($sql);
+        if ($wpdb->last_error) throw new RuntimeException('تعذر تحميل بيانات التحصيل.');
+        $groups=[];
+        foreach ($data as $d) {
+            $ref=$d->family_number ?: ($d->oracle_family_id ?: $d->payer_id);
+            $key=$d->family_uid ?: ($ref ?: 'contract-'.$d->contract_id);
+            $groups[$key] ??= [
+                'number'=>$ref,'name'=>$d->sponsor_full_name ?: ($d->father_name ?: ($d->mother_name ?: '—')),
+                'father'=>$d->father_mobile,'mother'=>$d->mother_mobile,'contracts'=>[],'invoices'=>[],
+                'billed'=>0,'paid'=>0,'search'=>implode(' ',[$key,$ref,$d->father_name,$d->mother_name,$d->sponsor_full_name,$d->father_mobile,$d->mother_mobile])
+            ];
+            $r=&$groups[$key];
+            $r['contracts'][$d->contract_id]=$d->agreement_number;
+            if ($d->invoice_id && !isset($r['invoices'][$d->invoice_id])) {
+                $r['invoices'][$d->invoice_id]=true;
+                $r['billed']+=(int)round($d->billed*100);
+                $r['paid']+=(int)round($d->paid*100);
+            }
+            unset($r);
+        }
+        $rows=[];
+        $billed=$paid=0;
+        foreach ($groups as $r) {
+            if ($search!=='' && stripos($r['search'].' '.implode(' ',$r['contracts']),$search)===false) continue;
+            $r['balance']=$r['billed']-$r['paid'];
+            $r['rate']=$r['billed']>0 ? round(100*$r['paid']/$r['billed'],2) : null;
+            $r['state']=!$r['invoices']?'unbilled':($r['balance']<0?'credit':($r['balance']===0?'settled':($r['paid']<=0?'unpaid':'partial')));
+            if ($state==='open' ? $r['balance']<=0 : ($state!=='' && $state!==$r['state'])) continue;
+            $billed+=$r['billed'];
+            $paid+=$r['paid'];
+            $rows[]=$r;
+        }
+        usort($rows,static fn($a,$b)=>$b['balance']<=>$a['balance']);
+        return compact('rows','billed','paid');
     }
 
     public static function get_family_balances_report( array $filters = [] ): array {

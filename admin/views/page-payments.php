@@ -237,6 +237,17 @@ if ($action === 'print_receipt' && $payment_id) {
 }
 
 // ── REGULAR LIST VIEW ─────────────────────────────────────────────────────────
+require_once OLAMA_REG_PATH.'includes/class-reg-payment-correction.php';
+$can_correct=Olama_Reg_Payment_Correction::permitted();
+$correction=null;
+$correct_id=absint($_GET['correct_method']??0);
+if ($correct_id && isset($_POST['save_correction'])) {
+    check_admin_referer('correct_payment_'.$correct_id);
+    $correction=Olama_Reg_Payment_Correction::change($correct_id,sanitize_key($_POST['old_method']??''),
+        absint($_POST['new_account']??0),wp_unslash($_POST['new_reference']??''),wp_unslash($_POST['correction_reason']??''));
+}
+$active_period=Olama_Reg_Fiscal_Year::active();
+$can_correct=$can_correct && $active_period && !Olama_Reg_Fiscal_Year::closed($active_period);
 $posting_year = absint($_GET['year_id'] ?? Olama_Reg_Fiscal_Year::active());
 $filter_method = sanitize_text_field($_GET['method'] ?? '');
 $search_q = sanitize_text_field($_GET['s'] ?? '');
@@ -318,6 +329,40 @@ $_pay_total = ! empty( $params )
         </div>
     </div>
 
+    <?php if ($correction===true) : ?>
+        <div role="status" class="notice notice-success inline"><p>تم تصحيح طريقة الدفع وحركة الحساب وتسجيل التغيير. قد يختفي السند من نتائج طريقة الدفع السابقة.</p></div>
+    <?php elseif ($correct_id && $can_correct) : ?>
+        <?php if (is_wp_error($correction)) echo '<div class="notice notice-error inline"><p>'.esc_html($correction->get_error_message()).'</p></div>';
+        $selected_payment=$wpdb->get_row("SELECT * FROM {$wpdb->prefix}olama_payments WHERE id=$correct_id");
+        if ($selected_payment && (int)$selected_payment->posting_year_id===$active_period && Olama_Reg_Payment_Correction::eligible($selected_payment)) :
+            $methods=Olama_Reg_Billing_Reports::get_method_labels();
+            $choices=$wpdb->get_results("SELECT id,account_name,type FROM {$wpdb->prefix}olama_financial_accounts WHERE is_active=1 ORDER BY account_name");
+        ?>
+        <form method="post" class="olama-reg-section" id="correct-receipt">
+            <?php wp_nonce_field('correct_payment_'.$correct_id); ?>
+            <input type="hidden" name="old_method" value="<?php echo esc_attr($selected_payment->method); ?>">
+            <h3 class="olama-reg-section-title">تصحيح طريقة الدفع · <?php echo esc_html(Olama_Reg_Billing_Payment::get_receipt_number($selected_payment)); ?></h3>
+            <div style="padding:16px">
+                <p>الطريقة الحالية <strong><?php echo esc_html($methods[$selected_payment->method]); ?></strong> · المبلغ <strong><?php echo esc_html(number_format($selected_payment->amount,2)); ?></strong> · <?php echo esc_html($selected_payment->payment_date); ?></p>
+                <p>سيُنقل المبلغ إلى الحساب المختار بنفس تاريخ القبض دون تغيير رصيد الفاتورة. هذا تصحيح لسند مسجل ولا ينفّذ تحويلاً أو تحصيلاً فعلياً.</p>
+                <label>الطريقة والحساب الجديدان
+                    <select required name="new_account" onchange="this.form.new_reference.required=this.selectedOptions[0].dataset.method!=='cash'; this.form.new_reference.disabled=!this.form.new_reference.required">
+                        <option value="">اختر الحساب</option>
+                        <?php foreach ($choices as $choice) {
+                            $key=array_search($choice->type,Olama_Reg_Payment_Correction::TYPES,true);
+                            if (!$key || $key===$selected_payment->method) continue;
+                            echo '<option data-method="'.esc_attr($key).'" value="'.(int)$choice->id.'">'.esc_html($methods[$key].' · '.$choice->account_name).'</option>';
+                        } ?>
+                    </select>
+                </label>
+                <label>مرجع الدفع غير النقدي <input name="new_reference" maxlength="150"></label>
+                <p><label>سبب التصحيح <input class="regular-text" name="correction_reason" required></label></p>
+                <button class="button button-primary" name="save_correction" value="1">تأكيد التصحيح</button>
+                <a class="button" href="<?php echo esc_url(remove_query_arg('correct_method')); ?>">إلغاء</a>
+            </div>
+        </form>
+        <?php else : ?><p>هذا السند غير متاح للتصحيح المباشر.</p><?php endif; ?>
+    <?php endif; ?>
     <!-- Notice area -->
     <div id="olama-reg-notice" class="olama-reg-notice" style="display:none;"></div>
 
@@ -438,6 +483,9 @@ $_pay_total = ! empty( $params )
                                         title="<?php esc_attr_e('طباعة سند القبض', 'olama-registration'); ?>">
                                         <span class="dashicons dashicons-printer"></span>
                                     </a>
+                                    <?php if ($can_correct && (int)$pay->posting_year_id===$active_period && Olama_Reg_Payment_Correction::eligible($pay)) : ?>
+                                        <a class="button button-small" href="<?php echo esc_url(add_query_arg('correct_method',(int)$pay->id).'#correct-receipt'); ?>">تصحيح طريقة الدفع</a>
+                                    <?php endif; ?>
                                     <?php if ((float) $pay->amount > 0 && $pay->method !== 'reversal'): 
                                         $is_already_reversed = in_array((int) $pay->id, $reversed_ids, true) || (string)($pay->status ?? '') === 'reversed';
                                         if ($is_already_reversed):

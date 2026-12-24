@@ -13,7 +13,7 @@ final class Olama_Reg_Customer_Audit {
         'fee_updated'=>'تعديل بند رسوم', 'fee_deleted'=>'حذف بند رسوم', 'fee_cancelled'=>'إلغاء بند رسوم',
         'template_applied'=>'تطبيق نموذج رسوم', 'schedule_created'=>'إنشاء جدول الأقساط',
         'schedule_updated'=>'تعديل جدول الأقساط', 'agreement_installments_rescheduled'=>'إعادة توزيع الأقساط',
-        'payment_created'=>'تسجيل سند قبض', 'payment_confirmed'=>'اعتماد سند قبض',
+        'payment_method_corrected'=>'تصحيح طريقة الدفع', 'payment_created'=>'تسجيل سند قبض', 'payment_confirmed'=>'اعتماد سند قبض',
         'payment_rejected'=>'رفض سند قبض', 'payment_reversed'=>'عكس سند قبض', 'reversed'=>'عكس دفعة',
         'credit_note_issued'=>'إصدار إشعار دائن', 'debit_note_issued'=>'إصدار إشعار مدين',
         'adjustment_cancelled'=>'إلغاء إشعار مالي', 'agreement_amendment_created'=>'إنشاء تعديل عقد',
@@ -37,7 +37,7 @@ final class Olama_Reg_Customer_Audit {
         'unit_price'=>'سعر الوحدة', 'line_total'=>'إجمالي البند', 'amount_due'=>'المستحق',
         'due_date'=>'تاريخ الاستحقاق', 'issue_date'=>'تاريخ الإصدار', 'payment_date'=>'تاريخ السند',
         'start_date'=>'بداية العقد', 'end_date'=>'نهاية العقد', 'activity_type'=>'طبيعة العقد',
-        'method'=>'طريقة الدفع', 'payment_method'=>'طريقة الدفع', 'reference'=>'المرجع',
+        'account_id'=>'رقم الحساب','cash_session_id'=>'جلسة الصندوق','method'=>'طريقة الدفع', 'payment_method'=>'طريقة الدفع', 'reference'=>'المرجع',
         'original_amount'=>'قيمة الإيصال', 'settled_amount'=>'المبلغ المسوّى', 'remaining_balance'=>'المتبقي',
         'oracle_receipt_number'=>'سند Oracle', 'oracle_sync_status'=>'مزامنة Oracle',
         'reason'=>'السبب', 'cancellation_reason'=>'سبب الإلغاء', 'notes'=>'الملاحظات',
@@ -174,6 +174,7 @@ final class Olama_Reg_Customer_Audit {
             return $after === null || $before === null ? null : $after - $before;
         }
         if ($kind === 'payment') {
+            if ($action === 'payment_method_corrected') return 0;
             $amount = $cents($new['amount'] ?? $old['amount'] ?? null);
             if (in_array($action, ['payment_reversed','reversed'], true)) return $amount === null ? null : abs($amount);
             if (in_array($action, ['payment_created','created','payment_confirmed'], true)) {

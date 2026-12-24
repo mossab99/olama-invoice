@@ -152,6 +152,91 @@ try {
     sql("INSERT INTO @payments(id,invoice_id,account_id,amount,status,posting_year_id) VALUES(4,1,1,-800,'posted',1)");
     check(FY::summary(2)['closing']===200.0 && FY::summary(1)['closing']===1400.0,'reversal affects current year only');
     check(array_sum(FY::summary(1)['checks'])===1,'missing movement and allocation detected');
+    require dirname(__DIR__).'/includes/class-reg-journal.php';
+    sql("ALTER TABLE @payments ADD created_at datetime, ADD reference varchar(40)");
+    sql("ALTER TABLE @payment_allocations ADD invoice_id int");
+    sql("ALTER TABLE @invoices ADD issue_date date, ADD created_at datetime, ADD created_by int");
+    sql("ALTER TABLE @invoice_adjustments ADD adjustment_no varchar(30), ADD reason varchar(60), ADD created_at datetime, ADD created_by int");
+    sql("ALTER TABLE @cash_bank_movements ADD movement_no varchar(20), ADD created_at datetime, ADD created_by int");
+    sql("ALTER TABLE @settlement_receipts ADD receipt_number varchar(20), ADD created_at datetime, ADD settlement_date date, ADD settled_by int, ADD settled_amount decimal(12,2), ADD family_id varchar(30), ADD oracle_receipt_number varchar(30)");
+    sql("UPDATE @payments SET payment_no=CONCAT('REC-',id),payment_date=IF(id=2,'2027-08-01','2027-09-01')");
+    sql("UPDATE @payment_allocations SET invoice_id=IF(payment_id=3,2,1)");
+    sql("UPDATE @payment_allocations SET amount=180 WHERE payment_id=3");
+    sql("INSERT INTO @payment_allocations VALUES(5,3,120,2)");
+    sql("UPDATE @invoices SET issue_date='2027-09-01' WHERE id=2");
+    $f=['year_id'=>1,'from'=>'2027-09-01','to'=>''];
+    $j=Olama_Reg_Journal::report($f);
+    check(count($j['rows'])===3 && $j['totals']['net']==-500 && $j['totals']['debt']==1400,'daily journal counts split receipt once and signs reversal');
+    check(count(Olama_Reg_Journal::report($f+['issues'=>1])['rows'])===1,'isolate unmatched reversal');
+    $f['from']='2027-08-01';
+    $f['to']='2027-09-01';
+    check(count(Olama_Reg_Journal::report($f+['q'=>'REC-2'])['rows'])===1,'search across date interval');
+    sql("ALTER TABLE @agreements ADD agreement_number varchar(30)");
+    sql("ALTER TABLE @invoices ADD agreement_id int");
+    sql("CREATE TABLE @agreement_fees (id int primary key,invoice_id int,agreement_id int)");
+    $created[]='agreement_fees';
+    sql("CREATE TABLE @invoice_items (invoice_id int,agreement_fee_id int)");
+    $created[]='invoice_items';
+    sql("INSERT INTO @families VALUES (1,'F2','1288','Test family','Dad','Mom','079111','077222')");
+    sql("INSERT INTO @agreements(id,payer_type,payer_id,status,academic_year_id,agreement_number) VALUES
+        (1,'family','F2','completed',1,'AGR1'),(2,'family','1288','completed',1,'AGR2'),
+        (3,'family','F3','completed',1,'AGR3'),(4,'family','F4','cancelled',1,'AGR4'),
+        (5,'family','F5','completed',2,'AGR5')");
+    sql("UPDATE @invoices SET agreement_id=1 WHERE id=2");
+    sql("INSERT INTO @invoices(id,family_uid,total,status,academic_year_id) VALUES(3,'F2',150,'issued',1),(4,'F2',500,'issued',1)");
+    sql("INSERT INTO @agreement_fees VALUES(1,3,2),(2,3,2)");
+    sql("INSERT INTO @invoice_items VALUES(3,1),(3,2)");
+    sql("INSERT INTO @invoice_adjustments(id,invoice_id,type,amount,status) VALUES(1,3,'credit',50,'issued')");
+    sql("INSERT INTO @payments(id,invoice_id,amount,status,posting_year_id) VALUES(5,3,100,'reversed',1),(6,3,-100,'posted',1),(7,4,500,'posted',1)");
+    $collection=Reports::family_collection(1);
+    check(count($collection['rows'])===2 && $collection['billed']===100000 && $collection['paid']===30000,'family collection excludes extras and deduplicates fee links');
+    $row=$collection['rows'][0];
+    check(count($row['contracts'])===2 && $row['rate']===30.0 && $row['father']==='079111' && $row['mother']==='077222','one family with both phones and weighted rate');
+    check(count(Reports::family_collection(1,'077222','partial')['rows'])===1 && $collection['rows'][1]['rate']===null,'mother phone search and unbilled contract');
+    foreach (['payment-policy','payment-method-details','payment-correction'] as $class) require dirname(__DIR__)."/includes/class-reg-$class.php";
+    sql("ALTER TABLE @billing_audit MODIFY id int AUTO_INCREMENT, ADD entity_type varchar(30), ADD action varchar(60), ADD actor_id int, ADD created_at datetime, ADD before_state text, ADD after_state text");
+    sql("ALTER TABLE @payments ADD oracle_receipt_id varchar(30), ADD oracle_sync_status varchar(30) DEFAULT 'not_required', ADD external_reference varchar(30)");
+    sql("ALTER TABLE @cash_bank_movements ADD cash_session_id int, ADD movement_type varchar(30) DEFAULT 'receipt'");
+    sql("ALTER TABLE @cash_sessions ADD account_id int, ADD cashier_id int, ADD session_date date, ADD opening_balance decimal(12,2), ADD cash_in_total decimal(12,2), ADD cash_out_total decimal(12,2), ADD expected_closing_balance decimal(12,2)");
+    sql("ALTER TABLE @financial_accounts ADD is_active int DEFAULT 1");
+    sql("UPDATE @financial_accounts SET type='cash' WHERE id=1");
+    sql("INSERT INTO @financial_accounts(id,currency,type,posting_year_id) VALUES(2,'JOD','electronic',1)");
+    sql("CREATE TABLE @epayment_details(id int AUTO_INCREMENT PRIMARY KEY,payment_id int,provider varchar(30),transaction_id varchar(30) UNIQUE,gateway_reference varchar(30),gross_amount decimal(12,2),fee_amount decimal(12,2),net_amount decimal(12,2),status varchar(30),confirmed_at datetime,raw_payload text) ENGINE=InnoDB");
+    $created[]='epayment_details';
+    sql("INSERT INTO @cash_sessions(id,account_id,status,posting_year_id,cashier_id,session_date,opening_balance,cash_in_total) VALUES(2,1,'closed',1,1,'2027-09-01',50,300)");
+    sql("UPDATE @payments SET method='cash',received_by=1,cash_session_id=2 WHERE id=3");
+    sql("UPDATE @cash_bank_movements SET cash_session_id=2 WHERE id=3");
+    $change=fn()=>Olama_Reg_Payment_Correction::change(3,'cash',2,'REF1','entry correction');
+    check(is_wp_error($change()),'closed session blocks correction');
+    sql("UPDATE @cash_sessions SET status='open' WHERE id=2");
+    $allowed=false;
+    check(is_wp_error($change()),'cashier without management permission denied');
+    $allowed=true;
+    sql("INSERT INTO @epayment_details(payment_id,transaction_id) VALUES(99,'REF1')");
+    $wpdb->suppress_errors(true);
+    $failed=$change();
+    $wpdb->suppress_errors(false);
+    check(is_wp_error($failed) && $wpdb->get_var("SELECT method FROM {$prefix}payments WHERE id=3")==='cash'
+        && $wpdb->get_var("SELECT account_id FROM {$prefix}cash_bank_movements WHERE id=3")==1
+        && !$wpdb->get_var("SELECT COUNT(*) FROM {$prefix}billing_audit"),'detail write failure rolls back receipt movement and audit');
+    sql("DELETE FROM @epayment_details WHERE payment_id=99");
+    $result=$change();
+    check($result===true,is_wp_error($result)?$result->get_error_message():'cash to online');
+    check($wpdb->get_var("SELECT expected_closing_balance FROM {$prefix}cash_sessions WHERE id=2")==50
+        && $wpdb->get_var("SELECT account_id FROM {$prefix}cash_bank_movements WHERE id=3 AND cash_session_id IS NULL")==2
+        && $wpdb->get_var("SELECT SUM(amount) FROM {$prefix}payment_allocations WHERE payment_id=3")==300
+        && $wpdb->get_var("SELECT transaction_id FROM {$prefix}epayment_details WHERE payment_id=3")==='REF1'
+        && $wpdb->get_var("SELECT COUNT(*) FROM {$prefix}billing_audit WHERE action='payment_method_corrected'")==1,'session, account, detail, allocations, audit');
+    check(is_wp_error($change()),'stale correction rejected');
+    check(Olama_Reg_Payment_Correction::change(3,'online',1,'','correct again')===true
+        && $wpdb->get_var("SELECT expected_closing_balance FROM {$prefix}cash_sessions WHERE id=2")==350,'restore cash to original open session');
+    sql("INSERT INTO @financial_accounts(id,currency,type,posting_year_id) VALUES(3,'JOD','bank',1)");
+    sql("CREATE TABLE @bank_transfer_details(id int AUTO_INCREMENT PRIMARY KEY,payment_id int,bank_account_id int,transfer_reference varchar(40),transfer_date date,sender_name varchar(40),attachment_id int,status varchar(20),confirmed_by int,confirmed_at datetime,notes text)");
+    $created[]='bank_transfer_details';
+    check(Olama_Reg_Payment_Correction::change(3,'cash',3,'B1','bank receipt')===true
+        && $wpdb->get_var("SELECT transfer_reference FROM {$prefix}bank_transfer_details WHERE payment_id=3")==='B1','cash to bank reference');
+    sql("UPDATE @payments SET oracle_receipt_id='O1' WHERE id=3");
+    check(is_wp_error(Olama_Reg_Payment_Correction::change(3,'bank_transfer',2,'REF2','test')),'Oracle linked receipt locked');
 } finally {
     foreach ($created as $table) sql("DROP TABLE IF EXISTS @$table");
 }
