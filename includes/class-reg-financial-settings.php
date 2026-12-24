@@ -12,7 +12,7 @@ final class Olama_Reg_Financial_Settings {
         foreach ( $values as $key => $value ) {
             if ( $key === 'olama_cheque_financial_effect' && $value === get_option( $key, 'on_receive' ) ) continue;
             $valid = match ( $key ) {
-                'olama_require_cash_session', 'olama_bank_transfer_immediate_posting',
+                'olama_legacy_layout', 'olama_require_cash_session', 'olama_bank_transfer_immediate_posting',
                 'olama_epayment_immediate_posting' => in_array( $value, ['0','1'], true ),
                 'olama_reg_custom_services', 'olama_reg_agreement_natures',
                 'olama_reg_agreement_nature_installments' => is_array( $value ),

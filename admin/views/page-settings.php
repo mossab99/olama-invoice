@@ -7,6 +7,8 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 // Handle save
 if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset( $_POST['olama_reg_settings_nonce'] ) && wp_verify_nonce( $_POST['olama_reg_settings_nonce'], 'save_settings' ) ) {
     $changes = [];
+    foreach (['olama_legacy_layout','olama_require_cash_session','olama_bank_transfer_immediate_posting','olama_epayment_immediate_posting'] as $key)
+        if (isset($_POST[$key])) $changes[$key]=sanitize_key($_POST[$key]);
     if ( isset( $_POST['custom_services'] ) ) {
         // Sanitize array of strings
         $services = array_map( 'sanitize_text_field', (array) $_POST['custom_services'] );
@@ -65,6 +67,11 @@ $agreement_first_payment_amount = max( 0, (float) get_option( 'olama_reg_agreeme
 
         <form method="post" action="">
             <?php wp_nonce_field( 'save_settings', 'olama_reg_settings_nonce' ); ?>
+            <fieldset class="olama-reg-section"><legend>الصندوق والدفعات والواجهة</legend>
+            <?php foreach (['olama_legacy_layout'=>'الواجهة السابقة','olama_require_cash_session'=>'اشتراط جلسة مفتوحة','olama_bank_transfer_immediate_posting'=>'ترحيل التحويل فوراً','olama_epayment_immediate_posting'=>'ترحيل الدفع الإلكتروني فوراً'] as $key=>$label):
+            $value=get_option($key,str_contains($key,'immediate')?'1':'0'); ?>
+            <p><label><input type="hidden" name="<?= esc_attr($key) ?>" value="0"><input type="checkbox" name="<?= esc_attr($key) ?>" value="1" <?php checked($value,'1'); ?>><?= esc_html($label) ?></label></p>
+            <?php endforeach; ?>تُرحّل الشيكات الجديدة عند التحصيل فقط.</fieldset>
             
             <div class="os-tab-content active" id="tab-services">
                 <p style="color: var(--reg-text-muted); margin-bottom: 20px;">

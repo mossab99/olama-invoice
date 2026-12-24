@@ -41,38 +41,6 @@ $money = static function ( $amount ): string {
         <div class="notice notice-success is-dismissible"><p><?php echo esc_html( $notice ); ?></p></div>
     <?php endif; ?>
 
-    <?php if ( current_user_can('olama_manage_financial_settings') ) : ?>
-    <div class="olama-reg-section">
-        <h3 class="olama-reg-section-title">
-            <span class="dashicons dashicons-admin-settings"></span>
-            <?php esc_html_e( 'إعدادات المراجعة', 'olama-registration' ); ?>
-        </h3>
-        <form method="post" class="olama-reg-grid olama-reg-grid--compact">
-            <?php wp_nonce_field( 'olama_payment_review_settings', 'olama_payment_review_nonce' ); ?>
-            <label style="display:flex; gap:8px; align-items:center; font-weight:800;">
-                <input type="checkbox" name="bank_transfer_immediate" value="1" <?php checked( $bank_immediate ); ?>>
-                <?php esc_html_e( 'اعتماد التحويلات البنكية فوراً عند التسجيل', 'olama-registration' ); ?>
-            </label>
-            <label style="display:flex; gap:8px; align-items:center; font-weight:800;">
-                <input type="checkbox" name="epayment_immediate" value="1" <?php checked( $epayment_immediate ); ?>>
-                <?php esc_html_e( 'اعتماد الدفعات الإلكترونية فوراً عند التسجيل', 'olama-registration' ); ?>
-            </label>
-            <div class="olama-reg-field">
-                <label><?php esc_html_e( 'الأثر المالي للشيكات', 'olama-registration' ); ?></label>
-                <select disabled>
-                    <option value="on_receive" <?php selected( $cheque_effect, 'on_receive' ); ?>><?php esc_html_e( 'عند الاستلام', 'olama-registration' ); ?></option>
-                    <option value="on_clear" <?php selected( $cheque_effect, 'on_clear' ); ?>><?php esc_html_e( 'عند التحصيل', 'olama-registration' ); ?></option>
-                </select>
-            </div>
-            <div style="display:flex; align-items:flex-end;">
-                <button type="submit" class="olama-reg-btn olama-reg-btn--secondary">
-                    <span class="dashicons dashicons-saved"></span>
-                    <?php esc_html_e( 'حفظ الإعدادات', 'olama-registration' ); ?>
-                </button>
-            </div>
-        </form>
-    </div>
-    <?php endif; ?>
     <div class="olama-reg-section">
         <h3 class="olama-reg-section-title">
             <span class="dashicons dashicons-clock"></span>

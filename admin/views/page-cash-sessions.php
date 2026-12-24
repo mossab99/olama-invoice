@@ -67,28 +67,6 @@ $money = static function ( $amount ): string {
         <div class="notice notice-error is-dismissible"><p><?php echo esc_html( $error ); ?></p></div>
     <?php endif; ?>
 
-    <?php if ( current_user_can('olama_manage_financial_settings') && ($require_cash_session || Olama_Reg_Custody::ready()) ) : ?>
-    <div class="olama-reg-section">
-        <h3 class="olama-reg-section-title">
-            <span class="dashicons dashicons-admin-settings"></span>
-            <?php esc_html_e( 'إعدادات جلسات الصندوق', 'olama-registration' ); ?>
-        </h3>
-        <form method="post" class="olama-reg-grid olama-reg-grid--compact">
-            <?php Olama_Reg_Request::field(); wp_nonce_field('olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
-            <input type="hidden" name="cash_action" value="save_settings">
-            <label style="display:flex; gap:8px; align-items:center; font-weight:800;">
-                <input type="checkbox" name="require_cash_session" value="1" <?php checked( $require_cash_session ); ?>>
-                <?php esc_html_e( 'منع تسجيل سندات نقدية بدون جلسة صندوق مفتوحة', 'olama-registration' ); ?>
-            </label>
-            <div style="display:flex; align-items:flex-end;">
-                <button type="submit" class="olama-reg-btn olama-reg-btn--secondary">
-                    <span class="dashicons dashicons-saved"></span>
-                    <?php esc_html_e( 'حفظ الإعدادات', 'olama-registration' ); ?>
-                </button>
-            </div>
-        </form>
-    </div>
-    <?php endif; ?>
 <?php
 global $wpdb;
 $blind=Olama_Reg_Cash_Session::blind();
