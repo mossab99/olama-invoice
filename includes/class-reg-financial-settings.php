@@ -21,6 +21,9 @@ final class Olama_Reg_Financial_Settings {
             };
             if ( ! $valid ) wp_die( 'تغيير هذا الإعداد غير مسموح.', '', [ 'response' => 400 ] );
             $old = get_option( $key, null );
+            if ($key==='olama_require_cash_session' && $old!=='1' && $value==='1' && class_exists('Olama_Reg_Custody') && !Olama_Reg_Custody::ready()) {
+                wp_die('يلزم تخصيص حساب متاح لكل أمين صندوق.', '', ['response'=>409]);
+            }
             if ( $old === $value || ( is_scalar($old) && is_scalar($value) && (string)$old === (string)$value ) ) continue;
             $before[$key] = $old;
             $after[$key] = $value;

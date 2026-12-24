@@ -122,7 +122,9 @@ class Olama_Reg_Payment_Policy {
     }
 
     public static function is_held( object $session ): bool {
-        return ( $session->session_no ?? '' ) === 'CSH-2026-00001';
+        global $wpdb;
+        if (($session->session_no??'')!=='CSH-2026-00001') return false;
+        return !$wpdb->get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}olama_billing_audit WHERE entity_type='cash_session' AND entity_id=%d AND action='cash_hold_released' LIMIT 1",$session->id));
     }
 
     public static function can_close_cash_session( object $session ): true|\WP_Error {

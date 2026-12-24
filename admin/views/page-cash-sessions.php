@@ -39,7 +39,7 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
     }
 }
 
-$cash_accounts = Olama_Reg_Cash_Session::get_cash_accounts();
+$cash_accounts = array_filter(Olama_Reg_Cash_Session::get_cash_accounts(),fn($a)=>(int)$a->id===Olama_Reg_Custody::account(get_current_user_id()));
 $posting_year = absint($_GET['year_id'] ?? Olama_Reg_Fiscal_Year::active());
 $sessions = Olama_Reg_Cash_Session::get_sessions(['year_id'=>$posting_year]);
 $require_cash_session = get_option( 'olama_require_cash_session', '0' ) === '1';
@@ -67,7 +67,7 @@ $money = static function ( $amount ): string {
         <div class="notice notice-error is-dismissible"><p><?php echo esc_html( $error ); ?></p></div>
     <?php endif; ?>
 
-    <?php if ( current_user_can('olama_manage_financial_settings') ) : ?>
+    <?php if ( current_user_can('olama_manage_financial_settings') && ($require_cash_session || Olama_Reg_Custody::ready()) ) : ?>
     <div class="olama-reg-section">
         <h3 class="olama-reg-section-title">
             <span class="dashicons dashicons-admin-settings"></span>

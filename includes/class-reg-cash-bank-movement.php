@@ -557,6 +557,10 @@ class Olama_Reg_Cash_Bank_Movement {
         );
     }
 
+    public static function install_transfers(): void {
+        self::maybe_create_transfer_table();
+    }
+
     private static function maybe_create_transfer_table(): void {
         global $wpdb;
 

@@ -157,7 +157,7 @@ try {
     sql("ALTER TABLE @payment_allocations ADD invoice_id int");
     sql("ALTER TABLE @invoices ADD issue_date date, ADD created_at datetime, ADD created_by int");
     sql("ALTER TABLE @invoice_adjustments ADD adjustment_no varchar(30), ADD reason varchar(60), ADD created_at datetime, ADD created_by int");
-    sql("ALTER TABLE @cash_bank_movements ADD movement_no varchar(20), ADD created_at datetime, ADD created_by int");
+    sql("ALTER TABLE @cash_bank_movements ADD movement_no varchar(50), ADD created_at datetime, ADD created_by int");
     sql("ALTER TABLE @settlement_receipts ADD receipt_number varchar(20), ADD created_at datetime, ADD settlement_date date, ADD settled_by int, ADD settled_amount decimal(12,2), ADD family_id varchar(30), ADD oracle_receipt_number varchar(30)");
     sql("UPDATE @payments SET payment_no=CONCAT('REC-',id),payment_date=IF(id=2,'2027-08-01','2027-09-01')");
     sql("UPDATE @payment_allocations SET invoice_id=IF(payment_id=3,2,1)");

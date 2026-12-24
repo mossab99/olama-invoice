@@ -157,6 +157,9 @@ function olama_reg_init() {
     Olama_Reg_Activator::install_phase_one();
     require_once OLAMA_REG_PATH . 'includes/class-reg-request.php';
     Olama_Reg_Request::install();
+    require_once OLAMA_REG_PATH.'includes/class-reg-finance.php';
+    require_once OLAMA_REG_PATH.'includes/class-reg-custody.php';
+    Olama_Reg_Finance::install();
     add_action('init', [Olama_Reg_Cash_Session::class, 'install_hold'], 3);
 
     // ── Load translations ────────────────────────────────────────────────────

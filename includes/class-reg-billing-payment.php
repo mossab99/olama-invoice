@@ -100,6 +100,10 @@ class Olama_Reg_Billing_Payment {
 
         $account_id = absint( $data['account_id'] ?? 0 ) ?: Olama_Reg_Cash_Bank_Movement::get_default_account_id_for_method( $method );
 
+        if ($method==='cash') {
+            $account_id=Olama_Reg_Custody::account(get_current_user_id());
+            if (!$account_id) return new WP_Error('cash_owner','اطلب تخصيص حساب صندوق من مدير المالية.');
+        }
         $policy = Olama_Reg_Payment_Policy::can_create_payment( $invoice, $method, $account_id ?: null );
         if ( is_wp_error( $policy ) ) {
             return $policy;

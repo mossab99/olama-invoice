@@ -11,7 +11,15 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
     check_admin_referer( 'olama_financial_accounts_action', 'olama_financial_accounts_nonce' );
     $action = sanitize_key( $_POST['financial_action'] ?? '' );
 
-    if ( $action === 'save_account' ) {
+    if (in_array($action,['assign_cash','deposit_cash','release_hold'],true)) {
+        $result=match ($action) {
+            'assign_cash'=>Olama_Reg_Custody::assign(absint($_POST['cashier']),absint($_POST['cash_account'])),
+            'deposit_cash'=>Olama_Reg_Custody::deposit(absint($_POST['session']),absint($_POST['bank']),$_POST['amount'],$_POST['date'],$_POST['slip']),
+            'release_hold'=>Olama_Reg_Custody::release($_POST['counted'],sanitize_text_field($_POST['reason']))
+        };
+        if (is_wp_error($result)) $error=$result->get_error_message();
+        else $notice='تم التسجيل في سجل التدقيق.';
+    } elseif ( $action === 'save_account' ) {
         $result = Olama_Reg_Financial_Account::save( $_POST );
         $notice = is_wp_error( $result ) ? '' : __( 'تم حفظ الحساب المالي.', 'olama-registration' );
         $error = is_wp_error( $result ) ? $result->get_error_message() : '';
@@ -60,6 +68,7 @@ $money = static function ( $amount ): string {
 
     <?php if (current_user_can('olama_manage_financial_accounts') && current_user_can('olama_review_cash_session')) {
         include __DIR__.'/partial-unlinked-cash.php';
+        include __DIR__.'/partial-custody.php';
     } ?>
     <?php if ( $notice ) : ?>
         <div class="notice notice-success is-dismissible"><p><?php echo esc_html( $notice ); ?></p></div>

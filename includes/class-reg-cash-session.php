@@ -62,6 +62,7 @@ class Olama_Reg_Cash_Session {
             return new \WP_Error( 'invalid_opening_balance', __( 'Opening balance cannot be negative.', 'olama-registration' ) );
         }
 
+        if (Olama_Reg_Custody::account($cashier_id)!==$account_id) return new WP_Error('cash_owner','اختر الحساب المخصص لك.');
         $account = self::get_account( $account_id );
         if ( ! $account || (string) $account->type !== 'cash' ) {
             return new \WP_Error( 'invalid_cash_account', __( 'Please select an active cash account.', 'olama-registration' ) );
