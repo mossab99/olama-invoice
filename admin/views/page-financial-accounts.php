@@ -263,7 +263,7 @@ $money = static function ( $amount ): string {
                                         <input type="number" name="opening_balance" value="<?php echo esc_attr( number_format( (float) $account->opening_balance, 2, '.', '' ) ); ?>" step="0.01">
                                         <label><input type="checkbox" name="is_default" value="1" <?php checked( (int) $account->is_default, 1 ); ?>> <?php esc_html_e( 'افتراضي', 'olama-registration' ); ?></label>
                                         <label><input type="checkbox" name="is_active" value="1" <?php checked( (int) $account->is_active, 1 ); ?>> <?php esc_html_e( 'نشط', 'olama-registration' ); ?></label>
-                                        <textarea name="notes" rows="2"><?php echo esc_textarea( $account->notes ); ?></textarea>
+                                        <textarea name="notes" rows="2"><?php echo esc_textarea( $account->notes ?? '' ); ?></textarea>
                                         <button type="submit" class="button button-primary button-small"><?php esc_html_e( 'حفظ', 'olama-registration' ); ?></button>
                                     </form>
                                 </details>

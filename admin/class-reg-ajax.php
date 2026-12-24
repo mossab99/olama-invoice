@@ -776,6 +776,7 @@ class Olama_Reg_Ajax
         $this->guard();
         $payment_id = (int) ($_POST['id'] ?? 0);
         $data = Olama_Reg_Billing_Payment::generate_receipt_data($payment_id);
+        if ($data && Olama_Reg_Cash_Session::blind() && $data['payment']->received_by!=get_current_user_id()) wp_send_json_error(['message'=>'غير مصرح'],403);
 
         if (empty($data)) {
             wp_send_json_error(['message' => __('Receipt data not found.', 'olama-registration')]);

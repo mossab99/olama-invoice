@@ -25,6 +25,10 @@ $sections = [
         'agreement_dues'=>['استحقاقات العقود الشهرية','calendar']],
     'الإقفال المالي'=>['fiscal'=>['الإقفال وترحيل الذمم','lock']],
 ];
+if (class_exists('Olama_Reg_Reports_Desk')) {
+    foreach (Olama_Reg_Reports_Desk::TITLES as $k=>$title)
+        if ($k==='person' || (!$restricted && current_user_can('olama_view_cash_reports'))) $sections['المطابقة والتصدير']['desk_'.$k]=[$title,'analytics'];
+}
 $links = [];
 $menu = [];
 $active = '';
@@ -42,7 +46,7 @@ $reportUrl = admin_url('admin.php?page='.$reports);
 if (isset($pages[$reports])) {
     foreach ($sections as $group=>$items) {
         foreach ($items as $key=>[$label,$icon]) {
-            if ($restricted && !in_array($key,['collection','family_balances','family_statement','agreement_dues'],true)) continue;
+            if ($restricted && !in_array($key,['collection','family_balances','family_statement','agreement_dues','desk_person'],true)) continue;
             $args = ['report_tab'=>$key];
             if ($page===$reports && isset($_GET['year_id'])) $args['year_id']=absint($_GET['year_id']);
             $links[$key] = [$label,$icon,add_query_arg($args,$reportUrl)];

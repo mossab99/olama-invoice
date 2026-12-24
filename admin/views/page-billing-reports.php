@@ -62,6 +62,10 @@ if (!get_option('olama_invoice_fiscal_schema_v1')) {
 }
 $active_tab = sanitize_key( $_GET['report_tab'] ?? 'dashboard' );
 $action     = sanitize_text_field( $_GET['action'] ?? '' );
+if (str_starts_with($active_tab,'desk_') && $action==='') {
+    require __DIR__.'/partial-desk.php';
+    return;
+}
 if (Olama_Reg_Cash_Session::blind() && (!in_array($active_tab,['family_balances','family_statement','agreement_dues','collection'],true)
     || !in_array($action,['','print_family_statement','print_family_balances'],true))) {
     echo '<p>هذا التقرير مخصص للمراجعة. <a href="'.esc_url(admin_url('admin.php?page='.sanitize_key($_GET['page']).'&report_tab=collection')).'">تحصيل العائلات</a></p>';

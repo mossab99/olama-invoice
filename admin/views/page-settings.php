@@ -54,7 +54,7 @@ if ( ! is_array( $agreement_nature_installments ) ) {
 $agreement_first_payment_amount = max( 0, (float) get_option( 'olama_reg_agreement_first_payment_amount', 0 ) );
 ?>
 
-<div class="wrap olama-reg-wrap">
+<div class="wrap olama-reg-wrap" dir="rtl">
     <div class="olama-reg-header">
         <h1><span class="dashicons dashicons-admin-settings"></span> <?php esc_html_e( 'إعدادات التسجيل', 'olama-registration' ); ?></h1>
     </div>
@@ -69,7 +69,8 @@ $agreement_first_payment_amount = max( 0, (float) get_option( 'olama_reg_agreeme
             <?php wp_nonce_field( 'save_settings', 'olama_reg_settings_nonce' ); ?>
             <fieldset class="olama-reg-section"><legend>الصندوق والدفعات والواجهة</legend>
             <?php foreach (['olama_legacy_layout'=>'الواجهة السابقة','olama_require_cash_session'=>'اشتراط جلسة مفتوحة','olama_bank_transfer_immediate_posting'=>'ترحيل التحويل فوراً','olama_epayment_immediate_posting'=>'ترحيل الدفع الإلكتروني فوراً'] as $key=>$label):
-            $value=get_option($key,str_contains($key,'immediate')?'1':'0'); ?>
+            $value=get_option($key,str_contains($key,'immediate')?'1':'0');
+            if ($key==='olama_require_cash_session' && $value!=='1' && !Olama_Reg_Custody::ready()) continue; ?>
             <p><label><input type="hidden" name="<?= esc_attr($key) ?>" value="0"><input type="checkbox" name="<?= esc_attr($key) ?>" value="1" <?php checked($value,'1'); ?>><?= esc_html($label) ?></label></p>
             <?php endforeach; ?>تُرحّل الشيكات الجديدة عند التحصيل فقط.</fieldset>
             
