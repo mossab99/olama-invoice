@@ -1941,9 +1941,23 @@ class Olama_Reg_Ajax
             wp_send_json_success(['results' => []]);
         }
 
-        $results = ($type === 'family')
-            ? $this->hub_search_families($query)
-            : $this->hub_search_customers($query);
+        $results=[];
+        if ($type!=='external') {
+            foreach ($this->hub_search_families($query) as $row) {
+                $row->type='family';
+                $results[$row->core_uid]=$row;
+            }
+            foreach (Olama_Reg_Core_Gateway::search_students($query,8) as $s) {
+                if (empty($s->family_uid) || isset($results[$s->family_uid])) continue;
+                $f=Olama_Reg_Family::get_family($s->family_uid);
+                if ($f) $results[$s->family_uid]=(object)['type'=>'family','uid'=>$f->family_uid,'name'=>($f->sponsor_full_name?:$f->father_name).' · '.$s->student_name,'phone'=>$f->primary_mobile??'','student_count'=>$f->active_student_count];
+            }
+        }
+        $results=array_values($results);
+        if ($type!=='family') foreach($this->hub_search_customers($query) as $row) {
+            $row->type='external';
+            $results[]=$row;
+        }
 
         wp_send_json_success(['results' => $results]);
     }
@@ -2268,6 +2282,7 @@ class Olama_Reg_Ajax
         }
 
         $tile_caps = [
+            'dues'=>['olama_manage_registration_invoices','olama_manage_registration_reports','olama_manage_registration_payments'],
             'profile'     => ['olama_manage_registration_families'],
             'agreements'  => ['olama_manage_registration_agreements'],
             'invoices'    => ['olama_manage_registration_invoices'],
@@ -2284,6 +2299,7 @@ class Olama_Reg_Ajax
         }
 
         $handlers = [
+            'dues'=>[$this,'hub_tile_dues'],
             'profile'     => [$this, 'hub_tile_profile'],
             'agreements'  => [$this, 'hub_tile_agreements'],
             'invoices'    => [$this, 'hub_tile_invoices'],
@@ -2307,6 +2323,40 @@ class Olama_Reg_Ajax
     }
 
     // ── Tile: Profile ─────────────────────────────────────────────────────────
+
+    private function hub_tile_dues(string $uid,string $type,int $year): array {
+        global $wpdb;
+        $year=$year?:Olama_Reg_Fiscal_Year::active();
+        $p=$wpdb->prefix.'olama_';
+        $where=$type==='family'?'i.family_uid=%s AND COALESCE(i.ext_customer_id,0)=0':"i.ext_customer_id=(SELECT id FROM {$p}customers WHERE customer_uid=%s LIMIT 1)";
+        $where=$wpdb->prepare($where." AND i.academic_year_id=%d AND i.status IN ('issued','overdue','partial','paid')",$uid,$year);
+        $today=current_time('Y-m-d');
+        $summary=$wpdb->get_row("SELECT SUM(i.balance) remaining,SUM(i.amount_paid) paid FROM {$p}invoices i WHERE $where");
+        $dues=$wpdb->get_results("SELECT i.invoice_number code,COALESCE(d.due_date,i.due_date) day,IF(d.id IS NULL,i.balance,d.amount_due-d.amount_paid) amount FROM {$p}invoices i LEFT JOIN {$p}invoice_installments d ON d.invoice_id=i.id WHERE $where AND i.balance>0 HAVING amount>0 ORDER BY day,i.id");
+        $over=0; $next=null;
+        foreach ($dues as $row) {
+            if (!$row->day) continue;
+            if ($row->day<$today) $over+=Olama_Reg_Finance::cents($row->amount);
+            elseif (!$next) $next=$row;
+        }
+        $scope=Olama_Reg_Cash_Session::blind()?' AND r.received_by='.(int)get_current_user_id():'';
+        $recent=$wpdb->get_results("SELECT r.payment_no code,r.payment_date day,r.amount FROM {$p}payments r JOIN {$p}invoices i ON i.id=r.invoice_id WHERE $where AND r.status IN ('posted','reversed') $scope ORDER BY r.payment_date DESC,r.id DESC LIMIT 5");
+        $pending=$wpdb->get_results("SELECT r.check_no code,r.due_date day,r.amount FROM {$p}cheque_book r JOIN {$p}invoices i ON i.id=r.invoice_id WHERE $where AND r.status IN ('received','deposited') ORDER BY day");
+        $balance=number_format((float)($summary->remaining??0),2);
+        ob_start(); ?>
+        <div class="of-band">
+        <?php foreach (['متأخر الآن'=>Olama_Reg_Finance::money($over),'الاستحقاق القادم'=>$next?$next->day.' · '.$next->amount:'—','المتبقي'=>$balance,'المدفوع'=>number_format((float)($summary->paid??0),2)] as $label=>$value)
+            echo '<span>'.esc_html($label).'<br><bdi>'.esc_html($value).'</bdi></span>'; ?>
+        </div>
+        <?php foreach (['المستحقات'=>$dues,'آخر السندات'=>$recent,'شيكات قيد التحصيل خارج المدفوع'=>$pending] as $title=>$rows) {
+            echo '<h3>'.esc_html($title).'</h3>';
+            if (!$rows) { echo '<p class="of-empty">لا توجد حركات</p>'; continue; }
+            echo '<table class="widefat"><thead><tr><th>الرقم</th><th>التاريخ</th><th>القيمة</th></tr></thead><tbody>';
+            foreach($rows as $r) echo '<tr><td>'.esc_html($r->code).'</td><td>'.esc_html($r->day??'—').'</td><td><bdi>'.number_format($r->amount,2).'</bdi></td></tr>';
+            echo '</tbody></table>';
+        }
+        return ['html'=>ob_get_clean(),'meta'=>['remaining'=>$balance,'year'=>$year]];
+    }
 
     private function hub_tile_profile(string $uid, string $type, int $year): array
     {

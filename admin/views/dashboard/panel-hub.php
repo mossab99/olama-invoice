@@ -10,6 +10,7 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 $tiles = [
+    'dues'=>['icon'=>'dashicons-calendar','color'=>'#12304f','label'=>'المستحقات والدفعات','desc'=>'آخر الحركات','always'=>true],
     'profile'     => [
         'icon'  => 'dashicons-admin-users',
         'color' => '#2271b1',
@@ -241,7 +242,7 @@ $tiles = [
     <div class="os-hub-tile-grid" id="os-hub-tile-grid" role="list">
 
         <?php
-        $tile_num = 1;
+        $tile_num = 0;
         foreach ( $tiles as $tile_id => $tile ) :
             $panel_id = 'os-hub-tile-panel-' . $tile_id;
         ?>

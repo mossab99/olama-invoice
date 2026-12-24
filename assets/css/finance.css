@@ -32,3 +32,17 @@ body #oin,#wpbody .wrap,#wpbody .wrap :is(button,input,select,textarea,table,h1,
 #wpbody :focus-visible,#oin :focus-visible{outline:3px solid #2677ce;outline-offset:3px;box-shadow:0 0 0 2px white}
 @media(max-width:760px){#oin .of-bar>*{flex:1 1 40%}#oin .of-bar button{min-width:100%}#wpbody .wrap{margin-inline:6px!important;max-width:100%;overflow-x:auto}}
 @media print{#oin,.of-filter,.of-pages,.no-print,#wpadminbar,#adminmenuwrap{display:none!important}.of-scroll,#wpbody .wrap{overflow:visible!important}tr,.of-card{break-inside:avoid}}
+
+.of-band{display:flex;gap:22px;flex-wrap:wrap;background:#12304f;color:white;padding:20px;border-radius:12px;justify-content:space-around}
+.of-band bdi{font-weight:700;font-size:20px}
+.of-band span:first-child bdi{color:#ffbf57}
+#of-types [aria-pressed=true]{background:#12304f;color:white}
+#os-hub-panel-lookup{max-width:850px;margin:auto}
+@media(min-width:900px){
+#os-hub-tile-grid{display:grid;grid-template-columns:240px minmax(0,1fr);gap:5px 20px;align-content:start;grid-template-rows:repeat(10,auto)}
+#os-hub-tile-grid .os-hub-tile-item:not(.os-hub-tile-item--hidden){display:contents}
+#os-hub-tile-grid .os-hub-tile{grid-column:1;min-height:48px;height:auto;padding:10px;box-shadow:none}
+#os-hub-tile-grid .os-hub-tile[aria-expanded=true]{background:#dfeaf5}
+#os-hub-tile-grid .os-hub-tile__desc,#os-hub-tile-grid .os-hub-tile__icon-wrap{display:none}
+#os-hub-tile-grid .os-hub-tile-panel{grid-column:2;grid-row:1/12;margin:0;align-self:start;min-width:0;overflow:auto}
+}

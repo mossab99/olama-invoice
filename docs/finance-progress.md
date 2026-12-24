@@ -17,3 +17,5 @@ Phase 4 gate passed. finance/phase-4 tag v2.5.0 with 185 regression checks and t
 Phase 5 gate passed. finance/phase-5 tag v2.6.0 with 188 regression checks and two package checks. ZIP in Downloads/Olama-finance-releases. Require independently approved and locked cash corrections and restrict receipt payloads
 
 Phase 6 gate passed. finance/phase-6 tag v2.7.0 with 188 regression checks and two package checks. ZIP in Downloads/Olama-finance-releases. Consolidate audited billing, drawer, review and layout settings
+
+Phase 7 gate passed. finance/phase-7 tag v2.8.0 with 188 regression checks and two package checks. ZIP in Downloads/Olama-finance-releases. Combine family and customer lookup and open dues alongside existing service panels

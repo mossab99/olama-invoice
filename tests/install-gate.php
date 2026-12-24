@@ -209,3 +209,14 @@ $pieces=array_fill_keys(Olama_Reg_Cash_Session::VALUES,0);
 must_pass(Olama_Reg_Cash_Session::close($sid,$pieces),'blind shortage');
 must_pass(is_wp_error(Olama_Reg_Cash_Session::close($sid,$pieces)),'immutable count');
 echo "PASS blind opening, shortage and cash correction with independent approval\n";
+
+require_once $plugin.'admin/class-reg-ajax.php';
+$hub=(new ReflectionClass(Olama_Reg_Ajax::class))->newInstanceWithoutConstructor();
+$panel=(new ReflectionMethod($hub,'hub_tile_dues'))->invoke($hub,'FTEST','family',1);
+must_pass($panel['meta']['remaining']==='1.00' && str_contains($panel['html'],'المستحقات'),'hub amount');
+foreach (['olama_manage_registration_payments','olama_manage_registration_reports','olama_manage_registration_agreements'] as $cap) wp_get_current_user()->add_cap($cap);
+ob_start();
+include $plugin.'admin/views/page-home.php';
+$home=ob_get_clean();
+must_pass(str_contains($home,'سندات اليوم') && !str_contains($home,'جلسات تنتظر'),'home cashier scope');
+echo "PASS hub due reconciliation and home scope\n";

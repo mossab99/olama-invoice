@@ -109,7 +109,7 @@
             $(document).on('keydown', function (e) {
                 // Only fire if no input/textarea is focused and we're on type panel
                 if ($(e.target).is('input, textarea, select, [contenteditable]')) return;
-                if (state.currentPanel !== 'type') return;
+                if (!['type','lookup'].includes(state.currentPanel)) return;
 
                 if (e.key === 'f' || e.key === 'F') {
                     e.preventDefault();
@@ -130,12 +130,14 @@
 
             // Update type badge in lookup panel
             TypeBadge.update(type);
+            if(type==='all') $('#os-hub-current-type-badge').text('الكل');
+            $('#of-types button').each(function(){this.setAttribute('aria-pressed',this.dataset.kind===type);});
 
             // Show the relevant creation shortcut for the selected contact type.
             if (type === 'family') {
                 $('#family_btn_add_new').css('display', 'flex');
                 $('#cust_btn_add_new').hide();
-            } else if (type === 'external') {
+            } else if (type === 'external' || type==='all') {
                 $('#family_btn_add_new').hide();
                 $('#cust_btn_add_new').css('display', 'flex');
             } else {
@@ -194,7 +196,7 @@
                 name:      customer.name,
                 type:      customer.type,
                 phone:     customer.phone || '',
-                timestamp: Date.now(),
+                remaining: customer.remaining, timestamp: Date.now(),
             });
             try {
                 localStorage.setItem(RECENT_KEY, JSON.stringify(filtered.slice(0, 10)));
@@ -215,7 +217,7 @@
             var $section = $('#os-hub-recent-section');
 
             // Filter by current type
-            var filtered = recent.filter(function (r) { return r.type === filterType; });
+            var filtered = recent.filter(function (r) { return filterType==='all'||r.type === filterType; });
 
             if (!filtered.length) {
                 $section.hide();
@@ -238,6 +240,7 @@
                     )
                 );
 
+                if(r.remaining) $item.append($('<bdi>').text(r.remaining));
                 $list.append($item);
             });
         },
@@ -484,7 +487,7 @@
             $list.empty();
 
             results.forEach(function (r) {
-                var isFamily   = (state.currentType === 'family');
+                var isFamily   = (r.type === 'family');
                 var countLabel = isFamily
                     ? (r.student_count + ' ' + I18N.students)
                     : (r.child_count   + ' ' + I18N.children);
@@ -496,7 +499,7 @@
                     .data('customer', {
                         uid:         r.uid,
                         name:        r.name,
-                        type:        state.currentType,
+                        type:        r.type,
                         phone:       r.phone || '',
                         is_active:   (r.is_active !== undefined) ? parseInt(r.is_active, 10) : 1,
                         internal_id: r.internal_id || '',
@@ -515,6 +518,7 @@
                     $('<span class="os-hub-result-item__uid os-hub-ltr">').text(r.uid)
                 );
 
+                if(r.remaining) $item.append($('<bdi>').text(r.remaining));
                 $list.append($item);
             });
         },
@@ -637,6 +641,10 @@
                     }
 
                     $content.html(response.data.html);
+                    if(tileId==='dues' && response.data.meta){
+                        state.currentCustomer.remaining='آخر رصيد '+response.data.meta.remaining+' · '+($('#os-hub-year-select option:selected').text()||response.data.meta.year);
+                        RecentLookups.save(state.currentCustomer);
+                    }
                     if (tileId === 'history') {
                         window.OlamaAudit.mount($content.find('.oa-audit')[0], response.data.meta);
                     }
@@ -842,6 +850,7 @@
 
             // Load badge counts via AJAX
             CountsLoader.load(customer.uid, customer.type);
+            $('#os-hub-tile-btn-dues').trigger('click');
 
             // Phase 4: show quick actions + year selector
             QuickActions.show(customer);
@@ -971,7 +980,7 @@
                 if (state.currentType === 'family') {
                     $('#family_btn_add_new').css('display', 'flex');
                     $('#cust_btn_add_new').hide();
-                } else if (state.currentType === 'external') {
+                } else if (state.currentType === 'external' || state.currentType==='all') {
                     $('#family_btn_add_new').hide();
                     $('#cust_btn_add_new').css('display', 'flex');
                 } else {
@@ -1126,6 +1135,7 @@
                 TileManager.collapseAll();
                 if (state.currentCustomer) {
                     CountsLoader.load(state.currentCustomer.uid, state.currentCustomer.type);
+                    $('#os-hub-tile-btn-dues').trigger('click');
                 }
             });
         },
@@ -1255,7 +1265,7 @@
     // ── TileShortcuts: keyboard 1–8 to open tile panels ──────────────────
     var TileShortcuts = {
 
-        tileIds: ['profile','agreements','invoices','payments','children','financial','statement','history','settlements'],
+        tileIds: ['dues','profile','agreements','invoices','payments','children','financial','statement','history','settlements'],
 
         init: function () {
             var self = this;
@@ -1264,7 +1274,8 @@
                 if ($(e.target).is('input, textarea, select, [contenteditable]')) return;
                 if (state.currentPanel !== 'hub') return;
 
-                var idx = parseInt(e.key, 10) - 1;
+                if(e.ctrlKey||e.altKey||e.metaKey||document.querySelector('dialog[open]')) return;
+                var idx = parseInt(e.key, 10);
                 if (isNaN(idx) || idx < 0 || idx >= self.tileIds.length) return;
 
                 e.preventDefault();
@@ -1602,11 +1613,11 @@
         });
 
         $(document).on('osHub:invoiceSaved', function () {
-            refreshDashboardTiles(['invoices', 'financial', 'statement', 'history']);
+            refreshDashboardTiles(['dues','invoices', 'financial', 'statement', 'history']);
         });
 
         $(document).on('osHub:paymentSaved', function () {
-            refreshDashboardTiles(['payments', 'invoices', 'financial', 'statement', 'history']);
+            refreshDashboardTiles(['dues','payments', 'invoices', 'financial', 'statement', 'history']);
         });
 
         // Intercept Invoice Quick Action click to open modal inline on customer hub page
@@ -2074,7 +2085,7 @@
 
                         $('#olama-reg-custom-payment-modal').fadeOut(200);
                         hubNotice(res.data.message);
-                        refreshDashboardTiles(['invoices', 'payments', 'financial', 'statement', 'history']);
+                        refreshDashboardTiles(['dues','invoices', 'payments', 'financial', 'statement', 'history']);
                     } else {
                         $msg.html('<div class="notice notice-error inline" style="padding:10px;"><p>' + (res.data?.message || 'حدث خطأ.') + '</p></div>').fadeIn();
                     }
@@ -2083,6 +2094,12 @@
         });
 
         // Phase 6: Preload customer/family if passed in URL
+        $('#of-types').on('click','button',function(){
+            const q=$('#os-hub-search-input').val();
+            TypeSelector.select(this.dataset.kind);
+            $('#os-hub-search-input').val(q).trigger('input');
+        });
+        if(!HUB_DATA.preloadCustomer && document.querySelector('#oin .of-bar')) TypeSelector.select('all');
         if (HUB_DATA.preloadCustomer) {
             state.currentType = HUB_DATA.preloadCustomer.type;
             TypeBadge.update(state.currentType);
