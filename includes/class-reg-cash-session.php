@@ -12,6 +12,33 @@ class Olama_Reg_Cash_Session {
         return $wpdb->prefix . $name;
     }
 
+    /** Record the release hold once, without modifying session history. */
+    public static function install_hold(): void {
+        global $wpdb;
+        if (get_option('olama_invoice_hold_v1') || !get_option('olama_invoice_fiscal_schema_v1')) return;
+        $p=$wpdb->prefix.'olama_';
+        if (false===$wpdb->query('START TRANSACTION')) return;
+        try {
+            $session=$wpdb->get_row("SELECT * FROM {$p}cash_sessions WHERE session_no='CSH-2026-00001' FOR UPDATE");
+            if ($wpdb->last_error) return;
+            if ($session && $session->status!=='closed') {
+                $id=(int)$session->id;
+                $existing=$wpdb->get_var("SELECT id FROM {$p}billing_audit WHERE entity_type='cash_session' AND entity_id=$id AND action='cash_session_held' LIMIT 1");
+                if ($wpdb->last_error) return;
+                if (!$existing && 1!==$wpdb->insert($p.'billing_audit',[
+                    'posting_year_id'=>$session->posting_year_id,'actor_id'=>0,'entity_type'=>'cash_session',
+                    'entity_id'=>$id,'action'=>'cash_session_held','created_at'=>current_time('mysql'),
+                    'after_state'=>wp_json_encode(['session_no'=>$session->session_no,'held'=>true,'reason'=>'unlinked_cash_movements'])
+                ])) return;
+            }
+            if (false===$wpdb->query('COMMIT')) return;
+            $committed=true;
+        } finally {
+            if (empty($committed)) $wpdb->query('ROLLBACK');
+        }
+        update_option('olama_invoice_hold_v1','1',false);
+    }
+
     public static function open( array $data ): int|\WP_Error {
         $period = Olama_Reg_Fiscal_Year::posting( (string) ( $data['session_date'] ?? current_time( 'Y-m-d' ) ) );
         if ( is_wp_error( $period ) ) return $period;
