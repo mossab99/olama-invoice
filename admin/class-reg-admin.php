@@ -164,26 +164,8 @@ class Olama_Reg_Admin {
     public function finance_navigation(): void {
         $page = sanitize_key($_GET['page'] ?? '');
         if (!isset($this->finance_pages[$page])) return;
-        $reports = 'olama-registration-reports';
-        ?>
-        <style>
-        .olama-map{margin:14px 20px 8px 0;padding:10px 14px;background:white;border:1px solid #dce2eb;border-radius:10px;color:#20213a}
-        .olama-map summary{cursor:pointer;font-weight:700;line-height:28px}
-        .olama-map a{display:inline-block;padding:6px 12px;margin:3px;color:#203458;background:#eef3fb;text-decoration:none;border-radius:6px}
-        .olama-map a:hover,.olama-map a[aria-current]{background:#21233f;color:white}
-        @media print{.olama-map{display:none}}
-        </style>
-        <nav dir="rtl" class="olama-map no-print" aria-label="التنقل في المالية">
-            <?php if (isset($this->finance_pages[$reports])) : ?>
-                <a style="float:left" href="<?php echo esc_url(admin_url("admin.php?page=$reports&report_tab=journal")); ?>">كشف اليوم</a>
-            <?php endif; ?>
-            <details><summary>خريطة المالية · <?php echo esc_html($this->finance_pages[$page]); ?></summary>
-                <?php foreach ($this->finance_pages as $slug=>$label) : ?>
-                    <a <?php if ($slug===$page) echo 'aria-current="page"'; ?> href="<?php echo esc_url(admin_url('admin.php?page='.$slug)); ?>"><?php echo esc_html($label); ?></a>
-                <?php endforeach; ?>
-            </details>
-        </nav>
-        <?php
+        $pages = $this->finance_pages;
+        require OLAMA_REG_PATH . 'admin/views/partial-navigation.php';
     }
 
     // ── Page Renderers ────────────────────────────────────────────────────────
@@ -316,6 +298,11 @@ class Olama_Reg_Admin {
         if ( strpos( $hook, 'olama-registration' ) === false ) {
             return;
         }
+
+        wp_enqueue_style('olama-invoice-nav', OLAMA_REG_URL.'assets/css/invoice-nav.css',
+            ['dashicons'], filemtime(OLAMA_REG_PATH.'assets/css/invoice-nav.css'));
+        wp_enqueue_script('olama-invoice-nav', OLAMA_REG_URL.'assets/js/invoice-nav.js',
+            [], filemtime(OLAMA_REG_PATH.'assets/js/invoice-nav.js'), true);
 
         // ── Hub-only assets ───────────────────────────────────────────────────
         if ( isset( $_GET['page'] ) && $_GET['page'] === 'olama-registration' ) {

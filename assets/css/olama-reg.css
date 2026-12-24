@@ -320,8 +320,9 @@
 .olama-reg-wrap .reg-method-pill--online   { background: #F3E5F5 !important; color: #6A1B9A !important; }
 
 /* ── 7. Notice / Alert Banners ──────────────────────────────────────── */
+.olama-reg-wrap .olama-reg-notice:empty { display: none !important; }
 .olama-reg-wrap .olama-reg-notice {
-    display: flex !important;
+    display: flex;
     align-items: center !important;
     gap: 12px !important;
     padding: 14px 20px !important;

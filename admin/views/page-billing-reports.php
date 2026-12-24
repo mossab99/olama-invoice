@@ -471,62 +471,12 @@ function olama_reg_statement_text( string $key ): string {
 }
 ?>
 <div class="wrap olama-reg-wrap" dir="rtl">
-    <div class="olama-reg-page-header">
-        <h1>
-            <span class="dashicons dashicons-chart-bar"></span>
-            <?php esc_html_e( 'ط§ظ„طھظ‚ط§ط±ظٹط± ط§ظ„ظ…ط§ظ„ظٹط© ظˆط§ظ„طھط­ظ„ظٹظ„ط§طھ', 'olama-registration' ); ?>
-        </h1>
-        <?php if ( $year_id ) : ?>
-            <span class="olama-reg-badge olama-reg-badge--info" style="padding:8px 18px; font-size:13px;">
-                <span class="dashicons dashicons-calendar-alt"></span>
-                <?php echo esc_html( $year_label ); ?>
-            </span>
-        <?php endif; ?>
-    </div>
+    <h1 class="oin-report-title">التقارير المالية · <?php echo esc_html($year_id ? $year_label : 'جميع السنوات'); ?></h1>
+    <?php if (!$year_id || $year_id !== Olama_Reg_Fiscal_Year::active()) : ?>
+        <p class="no-print"><strong>نطاق التقرير</strong>　<?php echo esc_html($year_id ? $year_label : 'جميع السنوات'); ?></p>
+    <?php endif; ?>
 
     <div id="olama-reg-notice" class="olama-reg-notice" style="display:none;"></div>
-
-    <div class="olama-reg-report-tabs no-print">
-        <a class="<?php echo $active_tab==='collection'?'active':''; ?>" href="<?php echo $build_url(['page'=>'olama-registration-reports','report_tab'=>'collection','year_id'=>$year_id]); ?>">تحصيل عقود العائلات</a>
-        <a class="<?php echo $active_tab==='journal'?'active':''; ?>" href="<?php echo $build_url(['page'=>'olama-registration-reports','report_tab'=>'journal','year_id'=>$year_id]); ?>">كشف الحركات اليومية</a>
-        <a class="<?php echo $active_tab === 'fiscal' ? 'active' : ''; ?>" href="<?php echo $build_url(['page'=>'olama-registration-reports','report_tab'=>'fiscal','year_id'=>$year_id]); ?>">الإقفال وترحيل الذمم</a>
-        <a class="<?php echo $active_tab === 'dashboard' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'dashboard', 'year_id' => $year_id ] ); ?>">
-            <span class="dashicons dashicons-chart-bar"></span>
-            <?php esc_html_e( 'ظ„ظˆط­ط© ط§ظ„طھظ‚ط§ط±ظٹط±', 'olama-registration' ); ?>
-        </a>
-        <a class="<?php echo $active_tab === 'cash_register' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'cash_register', 'year_id' => $year_id ] ); ?>">
-            <span class="dashicons dashicons-portfolio"></span>
-            <?php esc_html_e( 'ط¬ط±ط¯ ط§ظ„طµظ†ط¯ظˆظ‚', 'olama-registration' ); ?>
-        </a>
-        <a class="<?php echo $active_tab === 'account_ledger' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'account_ledger', 'year_id' => $year_id ] ); ?>">
-            <span class="dashicons dashicons-list-view"></span>
-            <?php esc_html_e( 'ظƒط´ظپ ط­ط±ظƒط© ط§ظ„ط­ط³ط§ط¨ط§طھ', 'olama-registration' ); ?>
-        </a>
-        <a class="<?php echo $active_tab === 'receipts' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'receipts', 'year_id' => $year_id ] ); ?>">
-            <span class="dashicons dashicons-media-document"></span>
-            <?php esc_html_e( 'طھظ‚ط±ظٹط± ط§ظ„ط¥ظٹطµط§ظ„ط§طھ', 'olama-registration' ); ?>
-        </a>
-        <a class="<?php echo $active_tab === 'allocations' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'allocations', 'year_id' => $year_id ] ); ?>">
-            <span class="dashicons dashicons-networking"></span>
-            <?php esc_html_e( 'طھط®طµظٹطµط§طھ ط§ظ„ط¯ظپط¹ط§طھ', 'olama-registration' ); ?>
-        </a>
-        <a class="<?php echo $active_tab === 'family_statement' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'family_statement', 'year_id' => $year_id ] ); ?>">
-            <span class="dashicons dashicons-media-spreadsheet"></span>
-            <?php echo esc_html( olama_reg_statement_text( 'tab' ) ); ?>
-        </a>
-        <a class="<?php echo $active_tab === 'family_balances' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'family_balances', 'year_id' => $year_id ] ); ?>">
-            <span class="dashicons dashicons-groups"></span>
-            كشف أرصدة العائلات
-        </a>
-        <a class="<?php echo $active_tab === 'agreement_dues' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'agreement_dues', 'year_id' => $year_id ] ); ?>">
-            <span class="dashicons dashicons-calendar-alt"></span>
-            استحقاقات العقود الشهرية
-        </a>
-        <a class="<?php echo $active_tab === 'cheques' ? 'active' : ''; ?>" href="<?php echo $build_url( [ 'page' => 'olama-registration-reports', 'report_tab' => 'cheques', 'year_id' => $year_id ] ); ?>">
-            <span class="dashicons dashicons-tickets-alt"></span>
-            <?php esc_html_e( 'طھظ‚ط±ظٹط± ط§ظ„ط´ظٹظƒط§طھ', 'olama-registration' ); ?>
-        </a>
-    </div>
 
     <?php if ($active_tab === 'collection') : ?>
         <?php require OLAMA_REG_PATH.'admin/views/partial-family-collection.php'; ?>
@@ -1305,31 +1255,3 @@ function olama_reg_statement_text( string $key ): string {
         </div>
     <?php endif; ?>
 </div>
-
-<style>
-    .olama-reg-wrap .olama-reg-report-tabs {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-        margin: 0 0 18px;
-    }
-    .olama-reg-wrap .olama-reg-report-tabs a {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 10px 16px;
-        border: 1px solid var(--reg-border);
-        border-radius: var(--reg-radius-sm);
-        background: #fff;
-        color: var(--reg-text);
-        text-decoration: none;
-        font-weight: 800;
-        box-shadow: var(--reg-shadow-sm);
-    }
-    .olama-reg-wrap .olama-reg-report-tabs a.active,
-    .olama-reg-wrap .olama-reg-report-tabs a:hover {
-        border-color: var(--reg-primary);
-        background: var(--reg-primary-light);
-        color: var(--reg-primary-dark);
-    }
-</style>
