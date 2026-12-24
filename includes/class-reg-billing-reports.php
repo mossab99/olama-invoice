@@ -1115,6 +1115,7 @@ class Olama_Reg_Billing_Reports {
         $rows = $query_params
             ? ( $wpdb->get_results( $wpdb->prepare( $outer_sql, ...$query_params ) ) ?: [] )
             : ( $wpdb->get_results( $outer_sql ) ?: [] );
+        if (class_exists('Olama_Reg_Collection')) $rows=Olama_Reg_Collection::collapse($rows?:[],true);
 
         $statement_error = !empty($wpdb->last_error);
         $opening_balance = 0.0;

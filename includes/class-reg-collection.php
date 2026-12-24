@@ -39,6 +39,32 @@ final class Olama_Reg_Collection {
         Ledger::audit('receipt_group',$ids[0],'receipt_group_created',null,$ids);
     }
 
+    public static function collapse(array $rows,bool $statement=false): array {
+        global $wpdb;
+        $key=$statement?'sort_id':'id';
+        $ids=[];
+        foreach($rows as $r) if (!$statement || in_array($r->entry_type,['payment','payment_reversal'],true)) $ids[]=(int)$r->$key;
+        if (!$ids) return $rows;
+        $p=$wpdb->prefix.'olama_';
+        $map=$wpdb->get_results("SELECT g.payment_id,g.root_id,r.payment_no FROM {$p}receipt_parts g JOIN {$p}payments r ON r.id=g.root_id WHERE g.payment_id IN (".implode(',',$ids).")",OBJECT_K);
+        $out=[];
+        foreach($rows as $r) {
+            $m=$map[$r->$key]??null;
+            if (!$m || ($statement && !in_array($r->entry_type,['payment','payment_reversal'],true))) { $out[]=$r; continue; }
+            $index='group'.$m->root_id;
+            if (!isset($out[$index])) {
+                $out[$index]=clone $r;
+                $out[$index]->$key=$m->root_id;
+                $out[$index]->{$statement?'reference_no':'payment_no'}=$m->payment_no;
+                continue;
+            }
+            foreach ($statement?['credit_amount','debit_amount']:['amount','payment_amount'] as $field)
+                if (isset($r->$field)) $out[$index]->$field=round($out[$index]->$field+$r->$field,2);
+            if (isset($r->invoice_number)) $out[$index]->invoice_number.='، '.$r->invoice_number;
+        }
+        return array_values($out);
+    }
+
     public static function reversing(): bool { return self::$reversing; }
 
     public static function reverse(int $id,string $reason) {
