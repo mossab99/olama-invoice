@@ -61,9 +61,23 @@ final class Olama_Reg_Finance {
             self::ensure(false!==$wpdb->query($preview?'ROLLBACK':'COMMIT'));
             return $result;
         } catch(Throwable $error) {
-            if (PHP_SAPI==='cli') error_log($wpdb->last_error.' '.$error->getMessage());
             $wpdb->query('ROLLBACK');
             return new WP_Error('finance_failed',$error instanceof RuntimeException?$error->getMessage():'تعذر إتمام العملية.');
         }
+    }
+
+    // The residual bucket contains every amount that cannot be attributed by a line or allocation.
+    public static function share(string $student,bool $payment=false): string {
+        global $wpdb;
+        $p=$wpdb->prefix.'olama_';
+        $base=$payment?'p.amount':'i.total';
+        if ($student==='') return $base;
+        $residual=$student==='__unassigned__';
+        $criterion=$residual?"IS NOT NULL":"=UNHEX('".bin2hex($student)."')";
+        $table=$payment?'payment_allocations':'invoice_items';
+        $sum=$payment?'amount':'line_total';
+        $link=$payment?'x.payment_id=p.id AND x.invoice_id=p.invoice_id':'x.invoice_id=i.id';
+        $part="COALESCE((SELECT SUM(x.$sum) FROM $p$table x WHERE $link AND NULLIF(x.student_uid,'') $criterion),0)";
+        return $residual?"($base-$part)":$part;
     }
 }

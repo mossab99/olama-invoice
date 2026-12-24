@@ -143,6 +143,11 @@ sql("UPDATE @agreements SET total_amount=0 WHERE id=7");
 check(Olama_Reg_Agreement_Invoice::redistribute_unpaid_balance(7, '2027-01-01') === true
     && value("SELECT COUNT(*) FROM @invoice_installments WHERE invoice_id=2 AND amount_due=0") == 1, 'reversed allocation keeps installment history');
 check(is_wp_error(Olama_Reg_Agreement_Amendment::cancel(1, 'test')), 'posted amendment is immutable');
+sql("INSERT INTO @invoices(id,total,subtotal,balance,status) VALUES(90,100,100,100,'issued')");
+sql("INSERT INTO @invoice_items(invoice_id,line_total) VALUES(90,100)");
+sql("INSERT INTO @invoice_installments(invoice_id,installment_no,amount_due,amount_paid,status,due_date) VALUES(90,1,50,0,'pending','2027-01-01'),(90,2,50,0,'pending','2027-02-01')");
+$edit=Olama_Reg_Billing_Invoice::update(90,['discount'=>15]);
+check($edit===true && value("SELECT SUM(amount_due) FROM @invoice_installments WHERE invoice_id=90")==85,'unpaid edit keeps installment totals');
 // MySQL cannot self-join a temporary table. Use a unique test-only copy for this report.
 $source = $prefix . 'payments';
 $wpdb->prefix .= 'report_';

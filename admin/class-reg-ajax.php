@@ -2572,8 +2572,7 @@ class Olama_Reg_Ajax
                   LEFT JOIN " . olama_core()->read_models()->table( 'students' ) . " s ON s.student_uid = i.student_uid
                   LEFT JOIN " . $wpdb->prefix . "olama_customer_children ec ON ec.id = i.ext_child_id
                   WHERE {$where}
-                  ORDER BY i.issue_date DESC, i.id DESC
-                  LIMIT 50";
+                  ORDER BY i.issue_date DESC, i.id DESC";
 
         $invoices = $wpdb->get_results($wpdb->prepare($query, ...$args)) ?: [];
 
@@ -2724,8 +2723,7 @@ class Olama_Reg_Ajax
                  INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = p.invoice_id
                  LEFT JOIN {$wpdb->users} u ON u.ID = p.received_by
                  WHERE {$join_where}
-                 ORDER BY p.id DESC
-                 LIMIT 50",
+                 ORDER BY p.id DESC",
                 $args
             )
         );
@@ -2963,26 +2961,10 @@ class Olama_Reg_Ajax
             ));
             $cid = $c ? (int) $c->id : 0;
 
-            $summary_args = [$cid, $uid];
-            $year_clause = '';
-            if ($year) {
-                $year_clause = ' AND academic_year_id = %d';
-                $summary_args[] = $year;
-            }
-
-            $summary = $cid ? $wpdb->get_row($wpdb->prepare(
-                "SELECT
-                     COALESCE(SUM(total), 0) AS billed,
-                     COALESCE(SUM(amount_paid), 0) AS paid,
-                 COALESCE(SUM(balance), 0) AS balance
-                 FROM {$wpdb->prefix}olama_invoices
-                 WHERE (ext_customer_id = %d OR family_uid = %s) AND status != 'cancelled' {$year_clause}",
-                $summary_args
-            )) : null;
-
-            $billed  = $summary ? (float) $summary->billed  : 0;
-            $paid    = $summary ? (float) $summary->paid    : 0;
-            $balance = $summary ? (float) $summary->balance : 0;
+            $summary=$cid ? Olama_Reg_Billing_Invoice::get_customer_invoice_summary($cid,$year) : null;
+            $billed=(float)($summary->total_invoiced??0);
+            $paid=(float)($summary->total_paid??0);
+            $balance=(float)($summary->balance??0);
         } else {
             // Family: year-scoped using summary service
             if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) ) {
@@ -3188,8 +3170,7 @@ class Olama_Reg_Ajax
                 ON f.family_uid = COALESCE(NULLIF(r.family_uid, ''), r.family_id)
                 OR f.oracle_family_id = COALESCE(NULLIF(r.oracle_family_id, ''), r.family_id)
              WHERE r.family_id = %s {$yc}
-             ORDER BY r.id DESC
-             LIMIT 50",
+             ORDER BY r.id DESC",
             $args
         ));
 

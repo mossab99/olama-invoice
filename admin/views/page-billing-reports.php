@@ -141,7 +141,7 @@ $statement_report = ['filters' => $statement_filters, 'entity' => ['uid'=>'', 'n
 if ( $statement_filters['uid'] !== '' && ($active_tab === 'family_statement' || $action === 'print_family_statement') ) {
     // The interactive view needs the entire year to compute opening balances and matched reversals.
     $statement_report = Olama_Reg_Billing_Reports::get_family_statement_report(
-        array_intersect_key($statement_filters, array_flip(['entity_type', 'uid', 'year_id']))
+            $statement_filters
     );
     $statement_report['filters'] = $statement_filters;
 }
@@ -882,6 +882,7 @@ function olama_reg_statement_text( string $key ): string {
                         disabled
                     >
                 </div>
+            <label>رقم الطالب أو __unassigned__ للمبالغ غير المنسوبة<input name="student_uid" value="<?php echo esc_attr($statement_filters['student_uid']); ?>"></label>
                 <div class="olama-reg-field">
                     <label><?php echo esc_html( olama_reg_statement_text( 'year' ) ); ?></label>
                     <select name="year_id">

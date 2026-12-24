@@ -1018,12 +1018,15 @@ class Olama_Reg_Billing_Reports {
         $student_params_i = [];
         $student_where_p = '';
         $student_params_p = [];
-        if ( $student_uid !== '' ) {
-            $student_where_i = ' AND i.student_uid = %s';
-            $student_params_i[] = $student_uid;
-            $student_where_p = ' AND (i.student_uid = %s OR p.id IN (SELECT DISTINCT payment_id FROM ' . self::t( 'olama_payment_allocations' ) . ' WHERE student_uid = %s))';
-            $student_params_p[] = $student_uid;
-            $student_params_p[] = $student_uid;
+        $invoiceShare='i.total';
+        $paymentShare='p.amount';
+        $adjustmentFilter='';
+        if ($student_uid!=='') {
+            $invoiceShare=Olama_Reg_Finance::share($student_uid);
+            $paymentShare=Olama_Reg_Finance::share($student_uid,true);
+            $student_where_i=" AND ($invoiceShare)<>0";
+            $student_where_p=" AND ($paymentShare)<>0";
+            if ($student_uid!=='__unassigned__') $adjustmentFilter=' AND 1=0';
         }
 
         $invoice_sql = "SELECT
@@ -1036,7 +1039,7 @@ class Olama_Reg_Billing_Reports {
                 END AS entry_subtype,
                 i.invoice_number AS reference_no,
                 COALESCE(i.notes, '') AS details,
-                CAST(i.total AS DECIMAL(18,2)) AS debit_amount,
+                CAST($invoiceShare AS DECIMAL(18,2)) AS debit_amount,
                 0.00 AS credit_amount,
                 i.id AS sort_id, i.id AS invoice_id, NULL AS original_id
             FROM " . self::t( 'olama_invoices' ) . " i
@@ -1054,14 +1057,14 @@ class Olama_Reg_Billing_Reports {
                 adj.id AS sort_id, i.id AS invoice_id, NULL AS original_id
             FROM " . self::t( 'olama_invoice_adjustments' ) . " adj
             INNER JOIN " . self::t( 'olama_invoices' ) . " i ON i.id = adj.invoice_id
-            WHERE adj.status = 'issued' AND {$where_sql}{$student_where_i}";
+            WHERE adj.status = 'issued' AND {$where_sql}{$adjustmentFilter}";
 
         $payment_where = str_replace('i.academic_year_id = %d', 'p.posting_year_id = %d', $where_sql);
         $payment_sql = "SELECT
                 COALESCE(p.payment_date, DATE(p.created_at)) AS movement_date,
                 p.created_at AS created_at,
                 CASE
-                    WHEN p.method = 'reversal' OR p.amount < 0 OR p.reversed_payment_id IS NOT NULL THEN 'payment_reversal'
+                    WHEN ($paymentShare) < 0 THEN 'payment_reversal'
                     ELSE 'payment'
                 END AS entry_type,
                 CASE
@@ -1071,12 +1074,12 @@ class Olama_Reg_Billing_Reports {
                 COALESCE(p.payment_no, CONCAT('#', p.id)) AS reference_no,
                 COALESCE(p.notes, p.reference, '') AS details,
                 CASE
-                    WHEN p.method = 'reversal' OR p.amount < 0 OR p.reversed_payment_id IS NOT NULL THEN ABS(CAST(p.amount AS DECIMAL(18,2)))
+                    WHEN ($paymentShare) < 0 THEN ABS(CAST($paymentShare AS DECIMAL(18,2)))
                     ELSE 0.00
                 END AS debit_amount,
                 CASE
-                    WHEN p.method = 'reversal' OR p.amount < 0 OR p.reversed_payment_id IS NOT NULL THEN 0.00
-                    ELSE ABS(CAST(p.amount AS DECIMAL(18,2)))
+                    WHEN ($paymentShare) < 0 THEN 0.00
+                    ELSE ABS(CAST($paymentShare AS DECIMAL(18,2)))
                 END AS credit_amount,
                 p.id AS sort_id, i.id AS invoice_id, p.reversed_payment_id AS original_id
             FROM " . self::t( 'olama_payments' ) . " p

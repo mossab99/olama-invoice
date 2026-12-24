@@ -477,6 +477,12 @@ class Olama_Reg_Billing_Invoice
         }
 
         $owns_transaction = self::begin_atomic('olama_invoice_update');
+        $locked=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->prefix}olama_invoices WHERE id=%d FOR UPDATE",$id));
+        if (!$locked || ($has_financial_changes && (is_wp_error(self::can_update_financial_fields($locked,$agreement_id))
+            || $locked->total!=$before->total || $locked->status!==$before->status))) {
+            self::rollback_atomic($owns_transaction,'olama_invoice_update');
+            return new WP_Error('stale','تغيرت الفاتورة. حدّث الصفحة.');
+        }
         if (!empty($payload)) {
             $result = $wpdb->update(self::t('olama_invoices'), $payload, ['id' => $id]);
             if (false === $result) {
@@ -504,9 +510,15 @@ class Olama_Reg_Billing_Invoice
             return new \WP_Error('totals_failed', __('تعذر تحديث إجمالي الفاتورة.', 'olama-registration'));
         }
 
-        self::commit_atomic($owns_transaction, 'olama_invoice_update');
-
+        if ($has_financial_changes && !self::sync_note_schedule($before)) {
+            self::rollback_atomic($owns_transaction,'olama_invoice_update');
+            return new WP_Error('schedule','تعذرت مطابقة الأقساط.');
+        }
         self::log_audit('invoice', $id, 'updated', $before, self::get_invoice($id));
+        if ($wpdb->last_error || false===$wpdb->query($owns_transaction?'COMMIT':'RELEASE SAVEPOINT olama_invoice_update')) {
+            self::rollback_atomic($owns_transaction,'olama_invoice_update');
+            return new WP_Error('audit','تعذر حفظ التعديل.');
+        }
 
         if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) ) {
             if ( $before && ! empty( $before->family_uid ) ) {
@@ -546,32 +558,6 @@ class Olama_Reg_Billing_Invoice
             "SELECT * FROM " . self::t('olama_invoice_installments') . " WHERE invoice_id = %d ORDER BY installment_no ASC",
             $id
         )) ?: [];
-
-        if (self::needs_payment_sync($inv) && !is_wp_error(Olama_Reg_Fiscal_Year::guard('invoice', $id))) {
-            self::recalculate_totals($id);
-            if (!empty($inv->installments)) {
-                Olama_Reg_Billing_Payment::reallocate_all_installments($id);
-            }
-
-            $inv = $wpdb->get_row($wpdb->prepare(
-                "SELECT * FROM " . self::t('olama_invoices') . " WHERE id = %d",
-                $id
-            ));
-
-            if (!$inv) {
-                return null;
-            }
-
-            $inv->items = $wpdb->get_results($wpdb->prepare(
-                "SELECT * FROM " . self::t('olama_invoice_items') . " WHERE invoice_id = %d ORDER BY id ASC",
-                $id
-            )) ?: [];
-
-            $inv->installments = $wpdb->get_results($wpdb->prepare(
-                "SELECT * FROM " . self::t('olama_invoice_installments') . " WHERE invoice_id = %d ORDER BY installment_no ASC",
-                $id
-            )) ?: [];
-        }
 
         $adjustment_totals = self::get_adjustment_totals($id);
         $inv->debit_notes_total = $adjustment_totals['debit'];

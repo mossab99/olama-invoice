@@ -212,21 +212,20 @@ final class Olama_Reg_Fiscal_Year {
             $scope = ' AND (i.ext_customer_id=%d OR i.family_uid=%s)';
             $params = [$year,$year,$customer,$family];
         }
-        if ($student !== '') {
-            $scope .= ' AND i.student_uid=%s';
-            $params[] = $student;
-        }
+        $invoiceShare=$student===''?'i.total':Olama_Reg_Finance::share($student);
+        $paidShare=$student===''?'p.amount':Olama_Reg_Finance::share($student,true);
+        $adjusted=$student===''||$student==='__unassigned__'?'COALESCE(adj.net,0)':'0';
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT i.id,i.invoice_number,i.family_uid,i.oracle_family_id,i.payer_name_snapshot,i.academic_year_id,
                 y.year_name, y.start_date < target.start_date AS prior_year,
-                i.total + COALESCE(adj.net,0) AS billed, COALESCE(pay.past,0) AS past,
+                $invoiceShare + $adjusted AS billed, COALESCE(pay.past,0) AS past,
                 COALESCE(pay.collected,0) AS collected
              FROM {$p}invoices i JOIN {$p}academic_years y ON y.id=i.academic_year_id
              JOIN {$p}academic_years target ON target.id=%d
              LEFT JOIN (SELECT invoice_id,SUM(IF(type='credit',-amount,amount)) net
                 FROM {$p}invoice_adjustments WHERE status='issued' GROUP BY invoice_id) adj ON adj.invoice_id=i.id
-             LEFT JOIN (SELECT p.invoice_id,SUM(IF(py.start_date<t.start_date,p.amount,0)) past,
-                    SUM(IF(p.posting_year_id=t.id,p.amount,0)) collected
+             LEFT JOIN (SELECT p.invoice_id,SUM(IF(py.start_date<t.start_date,$paidShare,0)) past,
+                    SUM(IF(p.posting_year_id=t.id,$paidShare,0)) collected
                 FROM {$p}payments p JOIN {$p}academic_years py ON py.id=p.posting_year_id
                 JOIN {$p}academic_years t ON t.id=%d
                 WHERE COALESCE(p.status,'') IN ('','posted','reversed') GROUP BY p.invoice_id) pay ON pay.invoice_id=i.id
