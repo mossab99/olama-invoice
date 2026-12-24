@@ -148,7 +148,7 @@ class Olama_Reg_Admin {
             'olama-registration',
             __( 'Settings', 'olama-registration' ),
             __( 'الإعدادات', 'olama-registration' ),
-            'manage_options',
+            'olama_manage_financial_settings',
             'olama-registration-settings',
             [ $this, 'render_settings' ]
         );
@@ -280,7 +280,7 @@ class Olama_Reg_Admin {
     }
 
     public function render_settings(): void {
-        if ( ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
+        if ( ! current_user_can( 'olama_manage_financial_settings' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
         include OLAMA_REG_PATH . 'admin/views/page-settings.php';
     }
 

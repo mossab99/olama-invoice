@@ -95,156 +95,157 @@ class Olama_Reg_Cash_Session {
     }
 
     public static function close( int $session_id, $actual_closing_balance, string $notes = '' ): true|\WP_Error {
-        $period = Olama_Reg_Fiscal_Year::guard( 'cash_session', $session_id );
-        if ( is_wp_error( $period ) ) return $period;
-
-        global $wpdb;
-
-        $session = self::get( $session_id );
-        if ( ! $session ) {
-            return new \WP_Error( 'session_not_found', __( 'Cash session not found.', 'olama-registration' ) );
-        }
-        if ( (string) $session->status !== 'open' ) {
-            return new \WP_Error( 'session_not_open', __( 'Only open cash sessions can be closed.', 'olama-registration' ) );
-        }
-
-        $policy = Olama_Reg_Payment_Policy::can_close_cash_session( $session );
-        if ( is_wp_error( $policy ) ) {
-            return $policy;
-        }
-
-        $actual_raw = trim( (string) $actual_closing_balance );
-        if ( $actual_raw === '' || ! is_numeric( $actual_raw ) ) {
-            return new \WP_Error( 'actual_count_required', __( 'Enter the physical cash counted before closing the session.', 'olama-registration' ) );
-        }
-
-        $actual = round( (float) $actual_raw, 2 );
-        if ( $actual < 0 ) {
-            return new \WP_Error( 'invalid_actual_balance', __( 'Actual closing balance cannot be negative.', 'olama-registration' ) );
-        }
-        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
-            return new \WP_Error( 'db_error', $wpdb->last_error );
-        }
-        if ( ! $wpdb->get_var( $wpdb->prepare(
-            "SELECT id FROM " . self::t( 'olama_cash_sessions' ) . " WHERE id = %d AND status = 'open' FOR UPDATE",
-            $session_id
-        ) ) ) {
-            $wpdb->query( 'ROLLBACK' );
-            return new \WP_Error( 'session_not_open', __( 'Only open cash sessions can be closed.', 'olama-registration' ) );
-        }
-        $totals = self::calculate_totals( $session_id );
-        if ( $wpdb->last_error ) {
-            $wpdb->query( 'ROLLBACK' );
-            return new \WP_Error( 'session_totals_failed', __( 'تعذر حساب رصيد الصندوق.', 'olama-registration' ) );
-        }
-        $difference = round( $actual - $totals['expected'], 2 );
-        $notes = sanitize_textarea_field( $notes );
-        if ( abs( $difference ) >= 0.01 && $notes === '' ) {
-            $wpdb->query( 'ROLLBACK' );
-            return new \WP_Error( 'closing_variance_notes_required', __( 'Explain the cash shortage or excess before closing the session.', 'olama-registration' ) );
-        }
-
-        $updated = $wpdb->update(
-            self::t( 'olama_cash_sessions' ),
-            [
-                'cash_in_total'            => $totals['cash_in'],
-                'cash_out_total'           => $totals['cash_out'],
-                'expected_closing_balance' => $totals['expected'],
-                'actual_closing_balance'   => $actual,
-                'difference_amount'        => $difference,
-                'closed_at'                => current_time( 'mysql' ),
-                'status'                   => 'pending_review',
-                'closing_notes'            => $notes ?: null,
-                'notes'                    => $notes ?: $session->notes,
-            ],
-            [ 'id' => $session_id ]
-        );
-
-        if ( ! $updated || false === $wpdb->query( 'COMMIT' ) ) {
-            $error = $wpdb->last_error;
-            $wpdb->query( 'ROLLBACK' );
-            return new \WP_Error( 'db_error', $error );
-        }
-
-        self::log_audit( 'cash_session', $session_id, 'cash_session_closed', $session, self::get( $session_id ) );
-
-        return true;
+        return self::submit_count( $session_id, $actual_closing_balance, $notes, 'open' );
     }
 
-    public static function review( int $session_id, string $decision, string $notes = '' ): true|\WP_Error {
+    public static function resubmit_count( int $session_id, $actual, string $notes = '' ): true|\WP_Error {
+        return self::submit_count( $session_id, $actual, $notes, 'rejected' );
+    }
+
+    private static function transition( int $session_id, string $status, callable $apply ): true|\WP_Error {
+        global $wpdb;
         $period = Olama_Reg_Fiscal_Year::guard( 'cash_session', $session_id );
         if ( is_wp_error( $period ) ) return $period;
-
-        global $wpdb;
-
-        $session = self::get( $session_id );
-        if ( ! $session ) {
-            return new \WP_Error( 'session_not_found', __( 'Cash session not found.', 'olama-registration' ) );
+        $failure = new \WP_Error( 'session_failed', 'تعذر حفظ الجلسة وسجل التدقيق.' );
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) return $failure;
+        try {
+            $session = $wpdb->get_row( $wpdb->prepare(
+                'SELECT * FROM ' . self::t( 'olama_cash_sessions' ) . ' WHERE id=%d AND status=%s FOR UPDATE',
+                $session_id, $status
+            ) );
+            $result = $session ? $apply( $session ) : new \WP_Error( 'session_changed', 'تغيرت حالة الجلسة. حدّث الصفحة.' );
+            if ( is_wp_error( $result ) ) {
+                $wpdb->query( 'ROLLBACK' );
+                return $result;
+            }
+            if ( self::log_audit( 'cash_session', $session_id, $result, $session, self::get( $session_id ) )
+                && false !== $wpdb->query( 'COMMIT' ) ) return true;
+        } catch ( \Throwable $e ) {
+            error_log( 'Cash session transition failed: ' . $e->getMessage() );
         }
-        if ( (string) $session->status !== 'pending_review' ) {
-            return new \WP_Error( 'session_not_pending_review', __( 'Only sessions pending review can be approved or rejected.', 'olama-registration' ) );
+        $wpdb->query( 'ROLLBACK' );
+        return $failure;
+    }
+
+    private static function submit_count( int $session_id, $actual_closing_balance, string $notes, string $status ): true|\WP_Error {
+        return self::transition( $session_id, $status, static function ( $session ) use ( $session_id, $actual_closing_balance, $notes, $status ) {
+            global $wpdb;
+            $policy = Olama_Reg_Payment_Policy::can_close_cash_session( $session );
+            if ( is_wp_error( $policy ) ) return $policy;
+            $actual_raw = trim( (string) $actual_closing_balance );
+            if ( $actual_raw === '' || ! is_numeric( $actual_raw ) ) {
+                return new \WP_Error( 'actual_count_required', __( 'Enter the physical cash counted before closing the session.', 'olama-registration' ) );
+            }
+
+            $actual = round( (float) $actual_raw, 2 );
+            if ( $actual < 0 ) {
+                return new \WP_Error( 'invalid_actual_balance', __( 'Actual closing balance cannot be negative.', 'olama-registration' ) );
+            }
+            $totals = self::calculate_totals( $session_id );
+            if ( $wpdb->last_error ) {
+                return new \WP_Error( 'session_totals_failed', __( 'تعذر حساب رصيد الصندوق.', 'olama-registration' ) );
+            }
+            $difference = round( $actual - $totals['expected'], 2 );
+            $notes = sanitize_textarea_field( $notes );
+            if ( abs( $difference ) >= 0.01 && $notes === '' ) {
+                return new \WP_Error( 'closing_variance_notes_required', __( 'Explain the cash shortage or excess before closing the session.', 'olama-registration' ) );
+            }
+
+            $updated = $wpdb->update(
+                self::t( 'olama_cash_sessions' ),
+                [
+                    'cash_in_total'            => $totals['cash_in'],
+                    'cash_out_total'           => $totals['cash_out'],
+                    'expected_closing_balance' => $totals['expected'],
+                    'actual_closing_balance'   => $actual,
+                    'difference_amount'        => $difference,
+                    'closed_at'                => current_time( 'mysql' ),
+                    'closed_by' => get_current_user_id(),
+                    'reviewed_by' => null,
+                    'reviewed_at' => null,
+                    'review_notes' => null,
+                    'status'                   => 'pending_review',
+                    'closing_notes'            => $notes ?: null,
+                    'notes'                    => $notes ?: $session->notes,
+                ],
+                [ 'id' => $session_id, 'status' => $status ]
+            );
+            if ( $updated !== 1 ) return new \WP_Error( 'db_error', 'تعذر حفظ الجرد.' );
+            return $status === 'open' ? 'cash_session_closed' : 'cash_session_recounted';
+        } );
+    }
+
+    public static function review( int $session_id, string $decision, string $notes = '', ?int $count_id = null ): true|\WP_Error {
+        if ( ! in_array( $decision, [ 'approve', 'reject' ], true ) ) {
+            return new \WP_Error( 'invalid_review', 'حدد قرار المراجعة.' );
         }
-
-        $policy = Olama_Reg_Payment_Policy::can_review_cash_session( $session );
-        if ( is_wp_error( $policy ) ) {
-            return $policy;
-        }
-
-        $notes = sanitize_textarea_field( $notes );
-        if ( abs( (float) $session->difference_amount ) >= 0.01 && $notes === '' ) {
-            return new \WP_Error( 'review_notes_required', __( 'Add a review note for a session with a cash difference.', 'olama-registration' ) );
-        }
-
-        $status = $decision === 'reject' ? 'rejected' : 'closed';
-        $wpdb->query( 'START TRANSACTION' );
-        if ( $status === 'closed' ) {
-            $opening_variance = round( (float) ( $session->opening_difference_amount ?? 0 ), 2 );
-            $closing_variance = round( (float) ( $session->difference_amount ?? 0 ), 2 );
-
-            foreach ( [
-                [ 'phase' => 'opening', 'difference' => $opening_variance, 'notes' => (string) ( $session->opening_notes ?? '' ) ],
-                [ 'phase' => 'closing', 'difference' => $closing_variance, 'notes' => $notes ?: (string) ( $session->closing_notes ?? '' ) ],
-            ] as $variance ) {
-                if ( abs( $variance['difference'] ) < 0.01 ) {
-                    continue;
-                }
-
-                $movement = Olama_Reg_Cash_Bank_Movement::record_cash_session_variance(
-                    $session_id,
-                    (int) $session->account_id,
-                    (float) $variance['difference'],
-                    (string) $variance['phase'],
-                    (string) $session->session_date,
-                    (string) $variance['notes']
-                );
-                if ( is_wp_error( $movement ) ) {
-                    $wpdb->query( 'ROLLBACK' );
-                    return $movement;
+        return self::transition( $session_id, 'pending_review', static function ( $session ) use ( $session_id, $decision, $notes, $count_id ) {
+            global $wpdb;
+            if ( $count_id !== null ) {
+                $latest = $wpdb->get_var( $wpdb->prepare(
+                    "SELECT MAX(id) FROM " . self::t( 'olama_billing_audit' ) . "
+                     WHERE entity_type='cash_session' AND entity_id=%d AND action IN ('cash_session_closed','cash_session_recounted')",
+                    $session_id
+                ) );
+                if ( ! $latest || (int) $latest !== $count_id ) {
+                    return new \WP_Error( 'stale_count', 'تغير الجرد. حدّث الصفحة وراجع الجرد الجديد.' );
                 }
             }
-        }
+            if ( $decision === 'reject' && trim( sanitize_textarea_field( $notes ) ) === '' ) {
+                return new \WP_Error( 'reject_reason', 'أدخل سبب طلب إعادة الجرد.' );
+            }
+            $policy = Olama_Reg_Payment_Policy::can_review_cash_session( $session );
+            if ( is_wp_error( $policy ) ) {
+                return $policy;
+            }
 
-        $updated = $wpdb->update(
-            self::t( 'olama_cash_sessions' ),
-            [
-                'status'      => $status,
-                'reviewed_by' => get_current_user_id(),
-                'reviewed_at' => current_time( 'mysql' ),
-                'review_notes'=> $notes ?: null,
-                'notes'       => $notes ?: $session->notes,
-            ],
-            [ 'id' => $session_id ]
-        );
+            $notes = sanitize_textarea_field( $notes );
+            if ( abs( (float) $session->difference_amount ) >= 0.01 && $notes === '' ) {
+                return new \WP_Error( 'review_notes_required', __( 'Add a review note for a session with a cash difference.', 'olama-registration' ) );
+            }
 
-        if ( $updated === false ) {
-            $wpdb->query( 'ROLLBACK' );
-            return new \WP_Error( 'db_error', $wpdb->last_error );
-        }
-        $wpdb->query( 'COMMIT' );
+            $status = $decision === 'reject' ? 'rejected' : 'closed';
+            $updated = $wpdb->update(
+                self::t( 'olama_cash_sessions' ),
+                [
+                    'status'      => $status,
+                    'reviewed_by' => get_current_user_id(),
+                    'reviewed_at' => current_time( 'mysql' ),
+                    'review_notes'=> $notes ?: null,
+                    'notes'       => $notes ?: $session->notes,
+                ],
+                [ 'id' => $session_id, 'status' => 'pending_review' ]
+            );
+            if ( $updated !== 1 ) return new \WP_Error( 'db_error', 'تعذر حفظ المراجعة.' );
 
-        self::log_audit( 'cash_session', $session_id, $status === 'closed' ? 'cash_session_reviewed' : 'cash_session_rejected', $session, self::get( $session_id ) );
+            if ( $status === 'closed' ) {
+                $opening_variance = round( (float) ( $session->opening_difference_amount ?? 0 ), 2 );
+                $closing_variance = round( (float) ( $session->difference_amount ?? 0 ), 2 );
 
-        return true;
+                foreach ( [
+                    [ 'phase' => 'opening', 'difference' => $opening_variance, 'notes' => (string) ( $session->opening_notes ?? '' ) ],
+                    [ 'phase' => 'closing', 'difference' => $closing_variance, 'notes' => $notes ?: (string) ( $session->closing_notes ?? '' ) ],
+                ] as $variance ) {
+                    if ( abs( $variance['difference'] ) < 0.01 ) {
+                        continue;
+                    }
+
+                    $movement = Olama_Reg_Cash_Bank_Movement::record_cash_session_variance(
+                        $session_id,
+                        (int) $session->account_id,
+                        (float) $variance['difference'],
+                        (string) $variance['phase'],
+                        (string) $session->session_date,
+                        (string) $variance['notes']
+                    );
+                    if ( is_wp_error( $movement ) ) {
+                        return $movement;
+                    }
+                }
+            }
+
+            return $status === 'closed' ? 'cash_session_reviewed' : 'cash_session_rejected';
+        } );
     }
 
     public static function attach_payment_to_open_session( int $payment_id ): true|\WP_Error {
@@ -391,7 +392,10 @@ class Olama_Reg_Cash_Session {
             $params[] = absint( $filters['account_id'] );
         }
 
-        $sql = "SELECT s.*, a.account_name, u.display_name AS cashier_name
+        $sql = "SELECT s.*, a.account_name, u.display_name AS cashier_name,
+                    (SELECT MAX(log.id) FROM " . self::t( 'olama_billing_audit' ) . " log
+                     WHERE log.entity_type='cash_session' AND log.entity_id=s.id
+                     AND log.action IN ('cash_session_closed','cash_session_recounted')) AS count_id
                 FROM " . self::t( 'olama_cash_sessions' ) . " s
                 LEFT JOIN " . self::t( 'olama_financial_accounts' ) . " a ON a.id = s.account_id
                 LEFT JOIN {$wpdb->users} u ON u.ID = s.cashier_id
@@ -442,7 +446,7 @@ class Olama_Reg_Cash_Session {
 
         return $wpdb->get_row( $wpdb->prepare(
             "SELECT * FROM " . self::t( 'olama_cash_sessions' ) . "
-             WHERE account_id = %d AND status IN ('open', 'pending_review')
+             WHERE account_id = %d AND status IN ('open', 'pending_review', 'rejected')
              ORDER BY id DESC LIMIT 1",
             $account_id
         ) ) ?: null;
@@ -496,10 +500,10 @@ class Olama_Reg_Cash_Session {
         return $base . str_pad( (string) $next, 5, '0', STR_PAD_LEFT );
     }
 
-    private static function log_audit( string $entity_type, int $entity_id, string $action, ?object $before, ?object $after ): void {
+    private static function log_audit( string $entity_type, int $entity_id, string $action, ?object $before, ?object $after ): bool {
         global $wpdb;
 
-        $wpdb->insert( self::t( 'olama_billing_audit' ), [
+        return $after && 1 === $wpdb->insert( self::t( 'olama_billing_audit' ), [
             'posting_year_id' => Olama_Reg_Fiscal_Year::active(),
             'entity_type'  => $entity_type,
             'entity_id'    => $entity_id,

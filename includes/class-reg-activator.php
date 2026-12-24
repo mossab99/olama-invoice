@@ -108,58 +108,34 @@ class Olama_Reg_Activator {
         ];
     }
 
-    /**
-     * Remove demo data without touching Olama Core, school, or WordPress data.
-     *
-     * This is intentionally callable only with an explicit confirmation token.
-     *
-     * @return array<string,int>|\WP_Error
-     */
+    // Retained only to reject legacy reset calls.
     public static function reset_demo_data( string $confirmation ): array|\WP_Error {
+        return new \WP_Error( 'reset_disabled', 'إعادة التهيئة معطلة.' );
+    }
+
+    // Separate from legacy data migrations. Historical closers remain unknown.
+    public static function install_phase_one(): void {
         global $wpdb;
-
-        if ( $confirmation !== 'RESET-OLAMA-INVOICE-DEMO-DATA' ) {
-            return new \WP_Error( 'confirmation_required', 'The Invoice demo reset confirmation token is invalid.' );
+        if ( get_option( 'olama_invoice_closer_schema' ) === '1' ) return;
+        $table = $wpdb->prefix . 'olama_cash_sessions';
+        $check = "SHOW COLUMNS FROM $table WHERE Field = 'closed_by'";
+        if ( ! $wpdb->get_var( $check ) && ! $wpdb->last_error ) {
+            $wpdb->query( "ALTER TABLE $table ADD COLUMN closed_by bigint(20) unsigned DEFAULT NULL" );
         }
-
-        $deleted = [];
-        $wpdb->query( 'START TRANSACTION' );
-
-        foreach ( self::invoice_owned_tables() as $suffix ) {
-            $table = $wpdb->prefix . $suffix;
-            $exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
-            if ( ! $exists ) {
-                continue;
-            }
-
-            $count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$table}`" );
-            $result = $wpdb->query( "DELETE FROM `{$table}`" );
-            if ( $result === false ) {
-                $wpdb->query( 'ROLLBACK' );
-                return new \WP_Error( 'reset_failed', "Could not clear {$table}: {$wpdb->last_error}" );
-            }
-            $deleted[ $suffix ] = $count;
+        if ( $wpdb->get_var( $check ) === 'closed_by' ) {
+            update_option( 'olama_invoice_closer_schema', '1' );
+        } else {
+            add_action( 'admin_notices', static function () {
+                echo '<div class="notice notice-error"><p>تعذر تحديث بنية جلسات الصندوق. تحقق من صلاحيات قاعدة البيانات.</p></div>';
+            } );
         }
-
-        $wpdb->query( 'COMMIT' );
-
-        foreach ( array_keys( $deleted ) as $suffix ) {
-            $table = $wpdb->prefix . $suffix;
-            $wpdb->query( "ALTER TABLE `{$table}` AUTO_INCREMENT = 1" );
-        }
-
-        foreach ( self::invoice_owned_options() as $option ) {
-            delete_option( $option );
-        }
-
-        // Recreate required default accounts and verify the production schema.
-        self::upgrade();
-
-        return $deleted;
     }
 
     public static function financial_capabilities(): array {
         return [
+            'olama_manage_financial_settings',
+            'olama_correct_payment_method',
+            'olama_approve_payment_correction',
             'olama_manage_financial_accounts',
             'olama_open_cash_session',
             'olama_close_cash_session',
@@ -460,6 +436,7 @@ class Olama_Reg_Activator {
             session_date date NOT NULL,
             opened_at datetime DEFAULT NULL,
             closed_at datetime DEFAULT NULL,
+            closed_by bigint(20) unsigned DEFAULT NULL,
             opening_balance decimal(12,2) NOT NULL DEFAULT 0.00,
             opening_reference_balance decimal(12,2) DEFAULT NULL,
             opening_difference_amount decimal(12,2) DEFAULT NULL,

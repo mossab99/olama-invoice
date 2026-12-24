@@ -13,6 +13,8 @@ class Olama_Reg_Payment_Method_Details {
     }
 
     public static function save_for_payment( int $payment_id, array $data = [] ): true|\WP_Error {
+        $valid = Olama_Reg_Payment_Policy::validate_references( $data );
+        if ( is_wp_error( $valid ) ) return $valid;
         $payment = self::get_payment( $payment_id );
         if ( ! $payment ) {
             return new \WP_Error( 'payment_not_found', __( 'Payment not found.', 'olama-registration' ) );

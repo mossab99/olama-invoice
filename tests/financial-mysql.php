@@ -15,6 +15,7 @@ function reset_mbstring_encoding() {}
 function __($s) { return $s; }
 function wp_json_encode($o) { return json_encode($o); }
 function get_current_user_id() { return 1; }
+function current_user_can($cap) { return $cap !== ($GLOBALS['denied'] ?? ''); }
 function get_option($key, $default = false) { return $default; }
 function sanitize_key($s) { return $s; }
 function sanitize_text_field($s) { return $s; }
@@ -96,6 +97,14 @@ sql("INSERT INTO @agreement_fees(id,invoice_id,agreement_id,net_amount,status) V
 sql("INSERT INTO @invoice_installments(invoice_id,agreement_id,installment_no,amount_due,amount_paid,status,due_date) VALUES(2,7,1,100,0,'unpaid','2027-05-01')");
 sql("INSERT INTO @agreement_amendments(id,invoice_id,agreement_id,amendment_type,status,old_total,new_total,difference_amount,reason,admin_notes,effective_date) VALUES(1,2,7,'decrease_amount','approved',100,80,-20,'test','','2027-01-01'),(2,2,7,'decrease_amount','approved',100,80,-20,'test','','2027-01-01')");
 sql("INSERT INTO @agreement_amendment_lines(amendment_id,related_fee_id,line_type) VALUES(1,1,'cancel_fee')");
+foreach (['olama_approve_agreement_amendment','olama_post_agreement_amendment','olama_create_agreement_amendment','olama_cancel_financial_agreement'] as $denied) {
+    $before = $wpdb->num_queries;
+    if ($denied !== 'olama_cancel_financial_agreement') {
+        check(is_wp_error(Olama_Reg_Agreement_Amendment::add_fee_and_post(1, [], 'test')), "add denied without $denied");
+    }
+    check(is_wp_error(Olama_Reg_Agreement_Amendment::cancel_fee_and_post(1, [])) && $before === $wpdb->num_queries, "cancel denied before writes without $denied");
+}
+unset($denied);
 $r = Olama_Reg_Agreement_Amendment::post(1);
 if (is_wp_error($r)) throw new Exception($r->get_error_message());
 check(value("SELECT total_amount FROM @agreements") == 80 && value("SELECT SUM(net_amount) FROM @agreement_fees WHERE status='active'") == 80, 'fee deducted once');

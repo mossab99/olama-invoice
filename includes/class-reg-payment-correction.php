@@ -6,11 +6,11 @@ final class Olama_Reg_Payment_Correction {
     private const DETAILS = ['online'=>'epayment_details','bank_transfer'=>'bank_transfer_details'];
 
     public static function permitted(): bool {
-        return Olama_Reg_Payment_Policy::current_user_can_any(['olama_manage_registration_payments']);
+        return current_user_can('olama_correct_payment_method');
     }
 
     public static function eligible(object $r): bool {
-        return $r->status==='posted' && $r->amount>0 && isset(self::TYPES[$r->method])
+        return $r->method !== 'cash' && $r->status==='posted' && $r->amount>0 && isset(self::TYPES[$r->method])
             && empty($r->reversed_payment_id) && empty($r->oracle_receipt_id)
             && $r->oracle_sync_status==='not_required';
     }
@@ -21,6 +21,8 @@ final class Olama_Reg_Payment_Correction {
         $reference=trim(sanitize_text_field($reference));
         $reason=trim(sanitize_textarea_field($reason));
         if (!self::permitted()) return new WP_Error('forbidden','لا تملك صلاحية إدارة السندات.');
+        $valid = Olama_Reg_Payment_Policy::validate_references( ['reference'=>$reference] );
+        if ( is_wp_error( $valid ) ) return $valid;
         if (!$id || !$account || $reason==='') return new WP_Error('missing','اختر الحساب وأدخل سبب التصحيح.');
         $guard=Olama_Reg_Fiscal_Year::guard('payment',$id);
         if (is_wp_error($guard)) return $guard;
@@ -28,6 +30,7 @@ final class Olama_Reg_Payment_Correction {
         if (false===$wpdb->query('START TRANSACTION')) return new WP_Error('transaction',$error);
         try {
             $r=$wpdb->get_row("SELECT * FROM {$p}payments WHERE id=$id FOR UPDATE");
+            if ($r && $r->method==='cash') throw new RuntimeException('تغيير السند النقدي معطل لحين تفعيل الموافقة الثانية.');
             if (!$r || !self::eligible($r) || $expected!==$r->method || (int)$r->posting_year_id!==Olama_Reg_Fiscal_Year::active()) {
                 throw new RuntimeException('تغيّر السند أو لا يقبل التصحيح المباشر.');
             }
@@ -57,33 +60,24 @@ final class Olama_Reg_Payment_Correction {
             }
             $session=(int)$r->cash_session_id;
             $newSession=null;
-            if ($session) {
-                $open=$wpdb->get_var("SELECT id FROM {$p}cash_sessions WHERE id=$session AND account_id=$old
-                    AND posting_year_id=$year AND status='open' FOR UPDATE");
-                if (!$open || $r->method!=='cash') throw new RuntimeException('لا يمكن تعديل جلسة صندوق مقفلة أو قيد المراجعة.');
-            } elseif ($method==='cash' || $r->method==='cash') {
-                $cash=$method==='cash'?$account:$old;
+            if ($session) throw new RuntimeException('السند مرتبط بجلسة صندوق.');
+            if ($method==='cash') {
+                $cash=$account;
                 $later=$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$p}cash_sessions WHERE account_id=%d
                     AND (session_date>%s OR (session_date=%s AND status<>'open'))",$cash,$r->payment_date,$r->payment_date));
                 if ($later===null || $later) throw new RuntimeException('يتعارض التصحيح مع جرد صندوق سابق.');
-                if ($method==='cash') {
-                    $newSession=$wpdb->get_var($wpdb->prepare("SELECT id FROM {$p}cash_sessions WHERE account_id=%d
-                        AND cashier_id=%d AND posting_year_id=%d AND status='open' FOR UPDATE",$cash,$r->received_by,$year));
-                    if ($wpdb->last_error) throw new RuntimeException($error);
-                    $openCount=$wpdb->get_var("SELECT COUNT(*) FROM {$p}cash_sessions WHERE account_id=$cash AND status='open'");
-                    if ($openCount===null || (!$newSession && ($openCount || get_option('olama_require_cash_session','0')==='1'))) {
-                        throw new RuntimeException('يلزم وجود جلسة مفتوحة لمستلم السند في الحساب المحدد.');
-                    }
-                    $session=(int)$newSession;
+                $destination=$wpdb->get_row($wpdb->prepare("SELECT id, session_no FROM {$p}cash_sessions WHERE account_id=%d
+                    AND cashier_id=%d AND posting_year_id=%d AND status='open' FOR UPDATE",$cash,$r->received_by,$year));
+                if ($wpdb->last_error) throw new RuntimeException($error);
+                if ($destination && Olama_Reg_Payment_Policy::is_held($destination)) {
+                    throw new RuntimeException('تعذر التصحيح إلى جلسة موقوفة.');
                 }
-            }
-            if ($r->method==='cash') {
-                $basis=$session ? "SELECT opening_balance FROM {$p}cash_sessions WHERE id=$session"
-                    : "SELECT opening_balance FROM {$p}financial_accounts WHERE id=$old";
-                $scope=$session ? "cash_session_id=$session" : "account_id=$old";
-                $balance=$wpdb->get_var("SELECT ($basis)+COALESCE(SUM(IF(direction='in',amount,-amount)),0)
-                    FROM {$p}cash_bank_movements WHERE $scope AND status='posted' AND id<>".(int)$m->id);
-                if ($balance===null || $balance<0) throw new RuntimeException('يتسبب التصحيح برصيد صندوق سالب أو تعذر التحقق من الرصيد.');
+                $newSession=$destination->id ?? null;
+                $openCount=$wpdb->get_var("SELECT COUNT(*) FROM {$p}cash_sessions WHERE account_id=$cash AND status='open'");
+                if ($openCount===null || (!$newSession && ($openCount || get_option('olama_require_cash_session','0')==='1'))) {
+                    throw new RuntimeException('يلزم وجود جلسة مفتوحة لمستلم السند في الحساب المحدد.');
+                }
+                $session=(int)$newSession;
             }
             $detail=Olama_Reg_Payment_Method_Details::get_payment_details($id,$r->method);
             if ($wpdb->last_error || !empty($detail->raw_payload) || !empty($detail->gateway_reference)

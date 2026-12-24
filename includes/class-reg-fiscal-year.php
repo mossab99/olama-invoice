@@ -275,7 +275,7 @@ final class Olama_Reg_Fiscal_Year {
         if (!$validate) return $totals;
         $totals['accounts'] = self::accounts($year);
         $checks = [
-            'جلسات الصندوق المفتوحة أو بانتظار المراجعة'=>"SELECT COUNT(*) FROM {$p}cash_sessions WHERE posting_year_id=$year AND status IN ('open','pending_review')",
+            'جلسات الصندوق المفتوحة أو بانتظار المراجعة أو إعادة الجرد'=>"SELECT COUNT(*) FROM {$p}cash_sessions WHERE posting_year_id=$year AND status IN ('open','pending_review','rejected')",
             'سندات غير مرحّلة'=>"SELECT COUNT(*) FROM {$p}payments WHERE posting_year_id=$year AND status IN ('draft','pending_review')",
             'إيصالات تسوية معلقة'=>"SELECT COUNT(*) FROM {$p}settlement_receipts WHERE posting_year_id=$year AND status='pending_settlement'",
             'تعديلات عقود لم تُحسم'=>"SELECT COUNT(*) FROM {$p}agreement_amendments m JOIN {$p}agreements a ON a.id=m.agreement_id WHERE a.academic_year_id=$year AND m.status IN ('draft','pending_approval','approved')",

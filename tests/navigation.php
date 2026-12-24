@@ -50,3 +50,12 @@ foreach ([false,true] as $limited) {
     }
 }
 if (!in_array('--html',$argv,true)) echo "PASS navigation, page access and year routing\n";
+function olama_users_register_module($module){ $GLOBALS['module']=$module; }
+require_once OLAMA_REG_PATH.'includes/class-reg-access.php';
+Olama_Reg_Access::register_with_olama_users();
+$registered=[];
+array_walk_recursive($module,static function($v,$k) use (&$registered){ if ($k==='capability') $registered[]=$v; });
+foreach (['olama_manage_financial_settings','olama_correct_payment_method','olama_approve_payment_correction'] as $cap) {
+    if ($module['default_grant'] || !in_array($cap,$registered,true)) throw new Exception($cap);
+}
+echo "PASS dedicated capabilities registered without automatic role grants\n";

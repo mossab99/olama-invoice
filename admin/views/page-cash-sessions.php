@@ -12,14 +12,15 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
 
     $cash_action = sanitize_key( $_POST['cash_action'] ?? '' );
     if ( $cash_action === 'save_settings' ) {
-        update_option( 'olama_require_cash_session', ! empty( $_POST['require_cash_session'] ) ? '1' : '0' );
+        Olama_Reg_Financial_Settings::save( [ 'olama_require_cash_session' => !empty($_POST['require_cash_session']) ? '1' : '0' ] );
         $notice = __( 'تم حفظ إعدادات جلسات الصندوق.', 'olama-registration' );
     } elseif ( $cash_action === 'open_session' ) {
         $result = Olama_Reg_Cash_Session::open( $_POST );
         $notice = is_wp_error( $result ) ? '' : __( 'تم فتح جلسة الصندوق بنجاح.', 'olama-registration' );
         $error  = is_wp_error( $result ) ? $result->get_error_message() : '';
-    } elseif ( $cash_action === 'close_session' ) {
-        $result = Olama_Reg_Cash_Session::close(
+    } elseif ( in_array( $cash_action, ['close_session','recount_session'], true ) ) {
+        $method = $cash_action === 'close_session' ? 'close' : 'resubmit_count';
+        $result = Olama_Reg_Cash_Session::$method(
             absint( $_POST['session_id'] ?? 0 ),
             $_POST['actual_closing_balance'] ?? '',
             sanitize_textarea_field( $_POST['notes'] ?? '' )
@@ -29,8 +30,9 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
     } elseif ( $cash_action === 'review_session' ) {
         $result = Olama_Reg_Cash_Session::review(
             absint( $_POST['session_id'] ?? 0 ),
-            sanitize_key( $_POST['decision'] ?? 'approve' ),
-            sanitize_textarea_field( $_POST['notes'] ?? '' )
+            (string) ( $_POST['decision'] ?? '' ),
+            sanitize_textarea_field( $_POST['notes'] ?? '' ),
+            absint( $_POST['count_id'] ?? 0 )
         );
         $notice = is_wp_error( $result ) ? '' : __( 'تم تحديث مراجعة جلسة الصندوق.', 'olama-registration' );
         $error  = is_wp_error( $result ) ? $result->get_error_message() : '';
@@ -65,6 +67,7 @@ $money = static function ( $amount ): string {
         <div class="notice notice-error is-dismissible"><p><?php echo esc_html( $error ); ?></p></div>
     <?php endif; ?>
 
+    <?php if ( current_user_can('olama_manage_financial_settings') ) : ?>
     <div class="olama-reg-section">
         <h3 class="olama-reg-section-title">
             <span class="dashicons dashicons-admin-settings"></span>
@@ -85,7 +88,7 @@ $money = static function ( $amount ): string {
             </div>
         </form>
     </div>
-
+    <?php endif; ?>
     <div class="olama-reg-section">
         <h3 class="olama-reg-section-title">
             <span class="dashicons dashicons-plus-alt"></span>
@@ -195,11 +198,14 @@ $money = static function ( $amount ): string {
                             <td><?php echo $actual === null ? '—' : esc_html( $money( $actual ) ); ?></td>
                             <td><?php echo $difference === null ? '—' : esc_html( $money( $difference ) ); ?></td>
                             <td><?php echo esc_html( Olama_Reg_Status_Labels::label( $session->status, 'cash_session' ) ); ?></td>
-                            <td>
-                                <?php if ( $session->status === 'open' ) : ?>
+                                        <td>
+                                <?php if ( Olama_Reg_Payment_Policy::is_held($session) ) : ?>
+                                    موقوفة لحين مطابقة الحركات
+                                <?php elseif ( in_array($session->status, ['open','rejected'], true) && true === Olama_Reg_Payment_Policy::can_close_cash_session($session) ) : ?>
+                                    <?php if ($session->status === 'rejected') echo esc_html($session->review_notes); ?>
                                     <form method="post" class="os-cash-session-close-form" data-expected="<?php echo esc_attr( number_format( (float) $expected, 2, '.', '' ) ); ?>">
                                         <?php wp_nonce_field( 'olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
-                                        <input type="hidden" name="cash_action" value="close_session">
+                                    <input type="hidden" name="cash_action" value="<?php echo $session->status === 'open' ? 'close_session' : 'recount_session'; ?>">
                                         <input type="hidden" name="session_id" value="<?php echo esc_attr( $session->id ); ?>">
                                         <label>
                                             <span><?php esc_html_e( 'النقد الفعلي المعدود', 'olama-registration' ); ?></span>
@@ -213,16 +219,15 @@ $money = static function ( $amount ): string {
                                             <?php esc_html_e( 'فرق الإغلاق:', 'olama-registration' ); ?>
                                             <strong>0.00</strong>
                                         </small>
-                                        <button type="submit" class="button button-small"><?php esc_html_e( 'إغلاق', 'olama-registration' ); ?></button>
+                                    <button type="submit" class="button button-small"><?php echo $session->status === 'open' ? 'إغلاق' : 'إعادة الجرد'; ?></button>
                                     </form>
-                                <?php elseif ( $session->status === 'pending_review' ) : ?>
+                                <?php elseif ( $session->status === 'pending_review' && true === Olama_Reg_Payment_Policy::can_review_cash_session($session) ) : ?>
                                     <form method="post" class="os-cash-session-review-form">
                                         <?php wp_nonce_field( 'olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
                                         <input type="hidden" name="cash_action" value="review_session">
+                                        <input type="hidden" name="count_id" value="<?php echo esc_attr($session->count_id); ?>">
                                         <input type="hidden" name="session_id" value="<?php echo esc_attr( $session->id ); ?>">
-                                        <?php if ( abs( (float) $difference ) >= 0.01 ) : ?>
-                                            <input type="text" name="notes" required placeholder="<?php esc_attr_e( 'ملاحظة المراجع مطلوبة', 'olama-registration' ); ?>">
-                                        <?php endif; ?>
+                                    <input type="text" name="notes" placeholder="السبب مطلوب للرفض أو عند وجود فرق">
                                         <button type="submit" name="decision" value="approve" class="button button-small button-primary"><?php esc_html_e( 'اعتماد', 'olama-registration' ); ?></button>
                                         <button type="submit" name="decision" value="reject" class="button button-small"><?php esc_html_e( 'رفض', 'olama-registration' ); ?></button>
                                     </form>

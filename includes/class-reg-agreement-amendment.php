@@ -111,6 +111,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function approve( int $amendment_id ): bool|\WP_Error {
+        if ( ! current_user_can( 'olama_approve_agreement_amendment' ) ) {
+            return new \WP_Error( 'amendment_forbidden', 'لا تملك صلاحيات تنفيذ تعديل العقد.' );
+        }
         $amendment = self::get( $amendment_id );
         if ( ! $amendment ) {
             return new \WP_Error( 'amendment_not_found', __( 'تعديل العقد غير موجود.', 'olama-registration' ) );
@@ -177,6 +180,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function add_fee_and_post( int $agreement_id, array $data, string $reason ): int|\WP_Error {
+        if ( ! current_user_can( 'olama_create_agreement_amendment' ) || ! current_user_can( 'olama_approve_agreement_amendment' ) || ! current_user_can( 'olama_post_agreement_amendment' ) ) {
+            return new \WP_Error( 'amendment_forbidden', 'لا تملك صلاحيات تنفيذ تعديل العقد.' );
+        }
         $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
         if ( is_wp_error( $period ) ) return $period;
 
@@ -212,6 +218,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function cancel_fee_and_post( int $agreement_id, array $payload ): bool|\WP_Error {
+        if ( ! current_user_can( 'olama_create_agreement_amendment' ) || ! current_user_can( 'olama_cancel_financial_agreement' ) || ! current_user_can( 'olama_approve_agreement_amendment' ) || ! current_user_can( 'olama_post_agreement_amendment' ) ) {
+            return new \WP_Error( 'amendment_forbidden', 'لا تملك صلاحيات تنفيذ تعديل العقد.' );
+        }
         $period = Olama_Reg_Fiscal_Year::guard( 'agreement', $agreement_id );
         if ( is_wp_error( $period ) ) return $period;
 
@@ -225,6 +234,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     public static function post( int $amendment_id ): bool|\WP_Error {
+        if ( ! current_user_can( 'olama_post_agreement_amendment' ) ) {
+            return new \WP_Error( 'amendment_forbidden', 'لا تملك صلاحيات تنفيذ تعديل العقد.' );
+        }
         $period = Olama_Reg_Fiscal_Year::guard( 'amendment', $amendment_id );
         if ( is_wp_error( $period ) ) return $period;
 
@@ -232,6 +244,9 @@ class Olama_Reg_Agreement_Amendment {
     }
 
     private static function post_locked( int $amendment_id ): bool|\WP_Error {
+        if ( ! current_user_can( 'olama_post_agreement_amendment' ) ) {
+            return new \WP_Error( 'amendment_forbidden', 'لا تملك صلاحيات تنفيذ تعديل العقد.' );
+        }
         global $wpdb;
         $amendment = $wpdb->get_row( $wpdb->prepare(
             "SELECT * FROM " . self::t( 'olama_agreement_amendments' ) . " WHERE id = %d FOR UPDATE",

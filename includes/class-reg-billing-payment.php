@@ -54,6 +54,8 @@ class Olama_Reg_Billing_Payment {
      * @return int|WP_Error
      */
     public static function record( array $data ): int|\WP_Error {
+        $valid = Olama_Reg_Payment_Policy::validate_references( $data );
+        if ( is_wp_error( $valid ) ) return $valid;
         global $wpdb;
 
         $invoice_id = absint( $data['invoice_id'] ?? 0 );

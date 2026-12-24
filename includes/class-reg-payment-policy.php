@@ -111,7 +111,25 @@ class Olama_Reg_Payment_Policy {
         return true;
     }
 
+    public static function validate_references( array $data ): true|\WP_Error {
+        foreach ( ['reference','check_no','cheque_no','transfer_reference','transaction_id','gateway_reference','external_reference'] as $key ) {
+            if ( ! isset( $data[$key] ) ) continue;
+            if ( ! is_scalar( $data[$key] ) || stripos( trim( sanitize_text_field( (string) $data[$key] ) ), 'REVERSAL-' ) === 0 ) {
+                return new \WP_Error( 'reserved_reference', 'المرجع REVERSAL- محجوز لعمليات العكس.' );
+            }
+        }
+        return true;
+    }
+
+    public static function is_held( object $session ): bool {
+        return ( $session->session_no ?? '' ) === 'CSH-2026-00001';
+    }
+
     public static function can_close_cash_session( object $session ): true|\WP_Error {
+        if ( self::is_held( $session ) ) return new \WP_Error( 'session_held', 'الجلسة موقوفة لحين مطابقة الحركات.' );
+        if ( ( $session->status ?? '' ) === 'rejected' && (int) ( $session->closed_by ?? 0 ) !== get_current_user_id() ) {
+            return new \WP_Error( 'recount_forbidden', 'إعادة الجرد متاحة لمن أغلق الجلسة فقط.' );
+        }
         if ( ! self::current_user_can_any( [ 'olama_close_cash_session' ] ) ) {
             return new \WP_Error( 'unauthorized_cash_session_action', __( 'You are not allowed to close cash sessions.', 'olama-registration' ) );
         }
@@ -130,6 +148,13 @@ class Olama_Reg_Payment_Policy {
             return new \WP_Error( 'unauthorized_cash_session_action', __( 'You are not allowed to review cash sessions.', 'olama-registration' ) );
         }
 
+        if ( self::is_held( $session ) ) return new \WP_Error( 'session_held', 'الجلسة موقوفة لحين مطابقة الحركات.' );
+        if ( empty( $session->closed_by ) || empty( $session->cashier_id ) ) {
+            return new \WP_Error( 'unknown_closer', 'تعذر التحقق من هوية أمين الصندوق أو منفذ الإغلاق.' );
+        }
+        if ( in_array( get_current_user_id(), [ (int) $session->cashier_id, (int) $session->closed_by ], true ) ) {
+            return new \WP_Error( 'self_review', 'لا يجوز لأمين الصندوق أو منفذ الإغلاق مراجعة الجلسة.' );
+        }
         return true;
     }
 

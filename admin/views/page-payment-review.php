@@ -7,9 +7,11 @@ if ( ! defined( 'ABSPATH' ) ) exit;
 $notice = '';
 if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
     check_admin_referer( 'olama_payment_review_settings', 'olama_payment_review_nonce' );
-    update_option( 'olama_bank_transfer_immediate_posting', ! empty( $_POST['bank_transfer_immediate'] ) ? '1' : '0' );
-    update_option( 'olama_epayment_immediate_posting', ! empty( $_POST['epayment_immediate'] ) ? '1' : '0' );
-    update_option( 'olama_cheque_financial_effect', sanitize_key( $_POST['cheque_financial_effect'] ?? 'on_receive' ) === 'on_clear' ? 'on_clear' : 'on_receive' );
+    Olama_Reg_Financial_Settings::save( [
+        'olama_bank_transfer_immediate_posting' => !empty($_POST['bank_transfer_immediate']) ? '1' : '0',
+        'olama_epayment_immediate_posting' => !empty($_POST['epayment_immediate']) ? '1' : '0',
+        'olama_cheque_financial_effect' => $_POST['cheque_financial_effect'] ?? get_option('olama_cheque_financial_effect','on_receive'),
+    ] );
     $notice = __( 'تم حفظ إعدادات مراجعة الدفعات.', 'olama-registration' );
 }
 
@@ -34,6 +36,7 @@ $money = static function ( $amount ): string {
         <div class="notice notice-success is-dismissible"><p><?php echo esc_html( $notice ); ?></p></div>
     <?php endif; ?>
 
+    <?php if ( current_user_can('olama_manage_financial_settings') ) : ?>
     <div class="olama-reg-section">
         <h3 class="olama-reg-section-title">
             <span class="dashicons dashicons-admin-settings"></span>
@@ -51,7 +54,7 @@ $money = static function ( $amount ): string {
             </label>
             <div class="olama-reg-field">
                 <label><?php esc_html_e( 'الأثر المالي للشيكات', 'olama-registration' ); ?></label>
-                <select name="cheque_financial_effect">
+                <select disabled>
                     <option value="on_receive" <?php selected( $cheque_effect, 'on_receive' ); ?>><?php esc_html_e( 'عند الاستلام', 'olama-registration' ); ?></option>
                     <option value="on_clear" <?php selected( $cheque_effect, 'on_clear' ); ?>><?php esc_html_e( 'عند التحصيل', 'olama-registration' ); ?></option>
                 </select>
@@ -64,7 +67,7 @@ $money = static function ( $amount ): string {
             </div>
         </form>
     </div>
-
+    <?php endif; ?>
     <div class="olama-reg-section">
         <h3 class="olama-reg-section-title">
             <span class="dashicons dashicons-clock"></span>

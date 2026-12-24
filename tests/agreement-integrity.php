@@ -101,3 +101,22 @@ foreach (['reset_transactions', 'reset_agreements'] as $option) {
         check(str_contains($error->getMessage(), 'لم يتم مسح') && !$wpdb->queries, "$option blocked before writes");
     }
 }
+
+$_REQUEST['action']='olama_reg_save_custom_payment';
+foreach (['linked_agreement_id','linked_fee_ids','agreement_id','fee_ids','from_agreement','agreement_fee_id'] as $field) {
+    $_POST=[$field=>7];
+    try { $ajax->ajax_save_custom_payment(); throw new Exception('linked custom payment accepted'); }
+    catch (RuntimeException $e) { check(str_contains($e->getMessage(),'فاتورة العقد') && !$wpdb->queries, "custom payment rejects $field"); }
+}
+foreach (['receipt-repair','activator','payment-policy','payment-method-details','billing-payment'] as $file) require_once dirname(__DIR__)."/includes/class-reg-$file.php";
+check(is_wp_error(Olama_Reg_Activator::reset_demo_data('RESET-OLAMA-INVOICE-DEMO-DATA')) && !$wpdb->queries,'direct reset disabled');
+check(is_wp_error(Olama_Reg_Receipt_Repair::run(['apply'=>true])) && !$wpdb->queries,'direct movement repair disabled');
+foreach (['reference','check_no','cheque_no','transfer_reference','transaction_id','gateway_reference','external_reference'] as $field) {
+    $input=[$field=>'  rEvErSaL-123'];
+    check(Olama_Reg_Billing_Payment::record($input)->code==='reserved_reference' &&
+        Olama_Reg_Payment_Method_Details::save_for_payment(1,$input)->code==='reserved_reference' && !$wpdb->queries,"reserved $field denied before queries");
+}
+check(Olama_Reg_Payment_Policy::validate_references(['reference'=>'NORMAL-1'])===true,'ordinary reference accepted');
+
+foreach (['test-db.php','fix-db.php'] as $file) check(!file_exists(dirname(__DIR__).'/'.$file),"$file removed");
+check(!preg_match('/force_db_create|olama_db_cleanup/',file_get_contents(dirname(__DIR__).'/olama-registration.php')),'no maintenance query switches');

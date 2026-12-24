@@ -96,6 +96,16 @@ class Olama_Reg_Cash_Bank_Movement {
             return new \WP_Error( 'invalid_cash_variance', __( 'The cash-session variance is invalid.', 'olama-registration' ) );
         }
 
+        // Review writes the decision under the session lock before posting.
+        $session = Olama_Reg_Cash_Session::get( $session_id );
+        $field = $phase === 'opening' ? 'opening_difference_amount' : 'difference_amount';
+        if ( ! $session || $session->status !== 'closed'
+            || (int) $session->reviewed_by !== get_current_user_id()
+            || true !== Olama_Reg_Payment_Policy::can_review_cash_session( $session )
+            || (int) $session->account_id !== $account_id || $session->session_date !== $movement_date
+            || round( (float) ( $session->$field ?? 0 ), 2 ) !== $difference ) {
+            return new \WP_Error( 'variance_not_approved', 'لا يمكن تسجيل فرق دون مراجعة مستقلة ومطابقة الجرد.' );
+        }
         $is_overage = $difference > 0;
 
         return self::record_movement( [
@@ -460,7 +470,7 @@ class Olama_Reg_Cash_Bank_Movement {
 
             return new \WP_Error(
                 'movement_source_collision',
-                __( 'تعذر تسجيل الحركة لأن معرف السند مرتبط بحركة مالية قديمة مختلفة. يرجى تشغيل إصلاح حركات السندات.', 'olama-registration' )
+                __( 'تعذر تسجيل الحركة لأن معرف السند مرتبط بحركة مالية قديمة مختلفة. راجع مسؤول المالية للمطابقة.', 'olama-registration' )
             );
         }
 

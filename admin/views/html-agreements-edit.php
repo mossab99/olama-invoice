@@ -1044,37 +1044,3 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
     </div>
     </div>
 <?php endif; ?>
-
-<?php if (!$is_new): ?>
-    <!-- Invoice Generation Modal -->
-    <div id="os-agr-invoice-modal"
-        style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:99999; backdrop-filter:blur(3px);">
-        <div
-            style="background:#fff; width:500px; margin:100px auto; padding:30px; border-radius:8px; box-shadow:0 10px 25px rgba(0,0,0,0.2); border-top:4px solid #E8920A;">
-            <h3 style="margin-top:0; color:#1a1a2e; font-family:'Tajawal', sans-serif;"><?php esc_html_e('إصدار فاتورة', 'olama-registration'); ?></h3>
-            <p style="color:#666; margin-bottom:20px;"><?php esc_html_e('الرجاء تحديد الرسوم التي ترغب بفوترتها:', 'olama-registration'); ?></p>
-
-            <form id="os-agr-invoice-form">
-                <input type="hidden" name="agreement_id" value="<?php echo esc_attr($id); ?>">
-                <table class="olama-reg-fin-table" style="margin-bottom:25px;">
-                    <thead>
-                        <tr>
-                            <th style="width:40px;"><input type="checkbox" id="os-agr-inv-check-all" checked></th>
-                            <th><?php esc_html_e('الرسم', 'olama-registration'); ?></th>
-                            <th><?php esc_html_e('المبلغ', 'olama-registration'); ?></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <!-- Rows will be injected via JS -->
-                    </tbody>
-                </table>
-
-                <div style="text-align:left; display:flex; justify-content:flex-end; gap:10px;">
-                    <button type="button" class="button"
-                        id="os-agr-close-invoice-modal"><?php esc_html_e('إلغاء', 'olama-registration'); ?></button>
-                    <button type="submit" class="olama-reg-btn olama-reg-btn--primary" <?php disabled(!$has_unpaid); ?>><?php esc_html_e('تأكيد الإصدار', 'olama-registration'); ?></button>
-                </div>
-            </form>
-        </div>
-    </div>
-<?php endif; ?>
