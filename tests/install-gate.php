@@ -50,6 +50,10 @@ $GLOBALS['EZSQL_ERROR']=[];
 Olama_Reg_Activator::activate();
 require_once $plugin.'includes/class-reg-request.php';
 Olama_Reg_Request::install();
+require_once $plugin.'includes/class-reg-cash-bank-movement.php';
+require_once $plugin.'includes/class-reg-finance.php';
+Olama_Reg_Finance::install();
+if (!get_option('olama_custody_schema_v1')) throw new Exception('custody schema');
 Olama_Reg_Fiscal_Year::install();
 foreach ($GLOBALS['EZSQL_ERROR'] as $error) {
     // dbDelta probes a missing table with DESCRIBE before creating it.

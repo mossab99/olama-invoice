@@ -199,6 +199,7 @@ if (isset($_GET['from_agreement']) || isset($_GET['fee_ids']) || isset($_GET['ag
                         <option value="cheque">شيك بنكي</option>
                         <option value="online">دفع إلكتروني</option>
                     </select>
+                    <label>مرجع البنك أو الدفع الإلكتروني<input name="reference" maxlength="100"></label>
                 </div>
             </div>
 

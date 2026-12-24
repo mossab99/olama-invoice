@@ -19,3 +19,10 @@ foreach ($actions as $key=>[$label,$inputs]) : ?>
     </form>
 </details>
 <?php endforeach; ?>
+<details><summary>فحص سلامة السندات والحركات</summary>
+<?php try {
+    $issues=Olama_Reg_Finance::integrity($posting_year);
+    echo '<p>'.count($issues).' ملاحظات</p>';
+    foreach ($issues as $issue) echo '<p>'.esc_html($issue).'</p>';
+} catch (Throwable $e) { echo '<p>تعذر فحص الحركات.</p>'; } ?>
+</details>

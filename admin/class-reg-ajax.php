@@ -874,6 +874,11 @@ class Olama_Reg_Ajax
         $discount = (float) ($_POST['discount'] ?? 0);
         $fee_template = absint($_POST['fee_template_id'] ?? 0);
         $payment_meth = sanitize_text_field($_POST['payment_method'] ?? 'cash');
+        $ref=trim(sanitize_text_field($_POST['reference']??''));
+        if (in_array($payment_meth,['online','bank_transfer'],true)) {
+            $valid=Olama_Reg_Finance::reference($payment_meth,Olama_Reg_Cash_Bank_Movement::get_default_account_id_for_method($payment_meth),$ref);
+            if (is_wp_error($valid)) wp_send_json_error(['message'=>$valid->get_error_message()],422);
+        }
         $is_external = !empty($_POST['is_external']) || !empty($_POST['is_external_customer']);
         $ext_customer = absint($_POST['ext_customer_id'] ?? 0);
 
@@ -1061,6 +1066,7 @@ class Olama_Reg_Ajax
             'amount' => $payment_amount,
             'payment_date' => date('Y-m-d'),
             'method' => $payment_meth,
+            'reference' => $ref,
             'notes' => $is_external ? 'دفعة: ' . $service_type : 'دفعة مقبوضة عن خدمات إضافية: ' . $service_type,
         ]);
 

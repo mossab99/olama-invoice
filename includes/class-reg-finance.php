@@ -18,9 +18,13 @@ final class Olama_Reg_Finance {
 
     public static function precision(array $data): bool {
         foreach ($data as $key=>$value) {
+            if (is_string($value) && in_array($key,['items','lines','installments','schedule'],true) && str_starts_with(trim($value),'[')) {
+                $value=json_decode(stripslashes($value),true);
+                if (!is_array($value)) return false;
+            }
             if (is_array($value)) {
                 if (!self::precision($value)) return false;
-            } elseif ($value!==null && $value!=='' && preg_match('/(?:^|_)(amount|amount_due|price|cost|total|balance|discount|counted|fee|value_jod|cash_count)$/i',(string)$key)
+            } elseif ($value!==null && $value!=='' && preg_match('/(?:^|_)(amount|amount_due|amount_paid|quantity|price|cost|total|balance|discount|counted|fee|value_jod|cash_count)$/i',(string)$key)
                 && !preg_match('/^\d{1,10}(?:\.\d{1,2})?$/D',trim((string)$value))) return false;
         }
         return true;
@@ -79,5 +83,57 @@ final class Olama_Reg_Finance {
         $link=$payment?'x.payment_id=p.id AND x.invoice_id=p.invoice_id':'x.invoice_id=i.id';
         $part="COALESCE((SELECT SUM(x.$sum) FROM $p$table x WHERE $link AND NULLIF(x.student_uid,'') $criterion),0)";
         return $residual?"($base-$part)":$part;
+    }
+
+    public static function checkPost(): void {
+        $action=sanitize_key($_REQUEST['action']??'');
+        $page=sanitize_key($_GET['page']??$_POST['page']??'');
+        if (!$_POST || (!str_starts_with($action,'olama_reg_') && !str_starts_with($action,'os_hub_') && !str_starts_with($page,'olama-registration'))) return;
+        if (!self::precision($_POST)) {
+            $msg='أدخل المبلغ بمنزلتين عشريتين كحد أقصى.';
+            if (wp_doing_ajax()) wp_send_json_error(['message'=>$msg],422);
+            wp_die($msg,'',['response'=>422]);
+        }
+    }
+
+    public static function reference(string $method,int $account,string $value,bool $lock=false): true|WP_Error {
+        global $wpdb;
+        if (!in_array($method,['online','bank_transfer'],true)) return true;
+        $value=trim(sanitize_text_field($value));
+        if (!$account || $value==='' || mb_strlen($value)>100) return new WP_Error('reference_required','أدخل مرجع العملية.');
+        $p=$wpdb->prefix.'olama_';
+        if ($lock && !$wpdb->get_var($wpdb->prepare("SELECT id FROM {$p}financial_accounts WHERE id=%d AND is_active=1 FOR UPDATE",$account))) return new WP_Error('account','الحساب غير متاح.');
+        $duplicate=$wpdb->get_var($wpdb->prepare("SELECT id FROM {$p}payments WHERE account_id=%d AND LOWER(TRIM(reference))=LOWER(%s) LIMIT 1".($lock?' FOR UPDATE':''),$account,$value));
+        if ($duplicate || $wpdb->last_error) return new WP_Error('duplicate_reference','تعذر التحقق من المرجع أو أنه مستخدم في الحساب.');
+        return true;
+    }
+
+    public static function integrity(int $year): array {
+        global $wpdb;
+        self::ensure(current_user_can('olama_manage_financial_accounts'));
+        $p=$wpdb->prefix.'olama_';
+        $rows=$wpdb->get_results("SELECT r.id,r.payment_no,r.amount,
+            COALESCE(SUM(IF(m.direction='in',m.amount,-m.amount)),0) net,
+            COUNT(m.id) movements,MAX(m.account_id) account_id,r.account_id expected_account,
+            (SELECT SUM(a.amount) FROM {$p}payment_allocations a WHERE a.payment_id=r.id AND a.invoice_id=r.invoice_id) allocated,
+            (r.method IN ('online','bank_transfer') AND TRIM(COALESCE(r.reference,''))='') missing_ref,
+            IF(r.status='reversed',(SELECT COUNT(*) FROM {$p}payments b WHERE b.reversed_payment_id=r.id AND b.status='posted' AND b.amount=-r.amount AND b.invoice_id=r.invoice_id),
+                IF(r.amount<0,(SELECT COUNT(*) FROM {$p}payments b WHERE b.id=r.reversed_payment_id AND b.status='reversed' AND b.amount=-r.amount AND b.invoice_id=r.invoice_id),1)) paired
+            FROM {$p}payments r LEFT JOIN {$p}cash_bank_movements m ON m.source_type='payment' AND m.source_id=r.id AND m.status='posted' AND m.posting_year_id=r.posting_year_id
+            WHERE r.posting_year_id=$year AND r.status IN ('posted','reversed') GROUP BY r.id");
+        self::ensure(!$wpdb->last_error);
+        $issues=[];
+        foreach ($rows as $r) {
+            $why=[];
+            if ($r->movements!=1 || $r->account_id!=$r->expected_account || $r->net!=$r->amount) $why[]='حركة الحساب';
+            if ($r->allocated===null || $r->allocated!=$r->amount) $why[]='التوزيع';
+            if ($r->paired!=1) $why[]='العكس';
+            if ($r->missing_ref) $why[]='مرجع مفقود';
+            if ($why) $issues[$r->id]=($r->payment_no?:$r->id).' · '.implode(' / ',$why);
+        }
+        $orphans=$wpdb->get_col("SELECT m.id FROM {$p}cash_bank_movements m LEFT JOIN {$p}payments r ON r.id=m.source_id AND r.status IN ('posted','reversed') WHERE m.source_type='payment' AND m.status='posted' AND m.posting_year_id=$year AND r.id IS NULL");
+        self::ensure(!$wpdb->last_error);
+        foreach ($orphans as $id) $issues['m'.$id]='حركة بلا سند #'.$id;
+        return $issues;
     }
 }

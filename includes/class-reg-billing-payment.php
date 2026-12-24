@@ -58,6 +58,7 @@ class Olama_Reg_Billing_Payment {
         if ( is_wp_error( $valid ) ) return $valid;
         global $wpdb;
 
+        if (!Olama_Reg_Finance::precision($data)) return new WP_Error('precision','دقة المبلغ غير صالحة.');
         $invoice_id = absint( $data['invoice_id'] ?? 0 );
         if ( ! $invoice_id ) {
             return new \WP_Error( 'missing_invoice', __( 'Invoice ID is required.', 'olama-registration' ) );
@@ -93,7 +94,7 @@ class Olama_Reg_Billing_Payment {
         $method = sanitize_text_field( $data['method'] ?? 'cash' );
         if ( ! in_array( $method, $valid_methods, true ) ) $method = 'cash';
 
-        $reference = sanitize_text_field( $data['reference'] ?? $data['check_no'] ?? $data['cheque_no'] ?? '' );
+        $reference = sanitize_text_field( $data['reference'] ?? $data['transfer_reference'] ?? $data['transaction_id'] ?? $data['check_no'] ?? $data['cheque_no'] ?? '' );
         if ( $method === 'cheque' && $reference === '' ) {
             return new \WP_Error( 'missing_cheque_number', __( 'رقم الشيك مطلوب عند اختيار الدفع بالشيك.', 'olama-registration' ) );
         }
@@ -169,6 +170,14 @@ class Olama_Reg_Billing_Payment {
             return new \WP_Error( 'db_error', $wpdb->last_error );
         }
 
+        $check=Olama_Reg_Finance::reference($method,$account_id,$reference,true);
+        if (is_wp_error($check)) {
+            $wpdb->query('ROLLBACK');
+            return $check;
+        }
+        if (in_array($method,['bank_transfer','online'],true)) {
+            $data[$method==='online'?'transaction_id':'transfer_reference']=$reference;
+        }
         // Serialize posted receipts for the same invoice. Otherwise two
         // cashiers can pass the earlier balance check at the same time.
         $locked_invoice = $wpdb->get_row( $wpdb->prepare(

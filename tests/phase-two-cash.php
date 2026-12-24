@@ -79,3 +79,30 @@ request_test();
 check(Custody::deposit(42,3,'125.00','2027-09-06','SLIP-1')===true && Movements::get_account_balance(42)==3710,'session deposit reduces cash');
 request_test();
 check(is_wp_error(Custody::deposit(42,3,'125.00','2027-09-06','SLIP-1')),'duplicate deposit denied');
+
+class Olama_Reg_Family {static function get_family($uid){return null;}}
+class Olama_Reg_Student {static function get_student($uid){return null;}}
+sql("ALTER TABLE @invoices ADD student_uid varchar(40),ADD notes text");
+sql("ALTER TABLE @invoice_items ADD student_uid varchar(40),ADD line_total decimal(12,2)");
+sql("ALTER TABLE @payment_allocations ADD student_uid varchar(40)");
+sql("ALTER TABLE @invoice_adjustments ADD notes text");
+sql("ALTER TABLE @payments ADD notes text");
+sql("INSERT INTO @invoices(id,status,total,family_uid,academic_year_id) VALUES(201,'issued',125,'GROUP',1)");
+sql("INSERT INTO @invoice_items(invoice_id,student_uid,line_total) VALUES(201,'S1',70),(201,'S2',50),(201,NULL,5)");
+sql("INSERT INTO @payments(id,invoice_id,amount,posting_year_id,status,method) VALUES(201,201,50,1,'posted','cash')");
+sql("INSERT INTO @payment_allocations(id,payment_id,invoice_id,student_uid,amount) VALUES(201,201,201,'S1',30),(202,201,201,'S2',20)");
+foreach (['S1'=>40,'S2'=>30,'__unassigned__'=>5,''=>75] as $key=>$expected) {
+    $statement=Olama_Reg_Billing_Reports::get_family_statement_report(['uid'=>'GROUP','year_id'=>1,'student_uid'=>$key]);
+    check(!$statement['failed'] && $statement['summary']['closing_balance']==$expected,"student share $key");
+}
+
+sql("INSERT INTO @payments(id,invoice_id,amount,status,posting_year_id,method,account_id,payment_date) VALUES(401,201,15,'reversed',1,'cash',41,'2027-09-01'),(402,201,-15,'posted',1,'reversal',41,'2027-09-02')");
+sql("UPDATE @payments SET reversed_payment_id=401 WHERE id=402");
+sql("INSERT INTO @cash_bank_movements(source_type,source_id,account_id,amount,status,direction,posting_year_id,movement_date) VALUES('payment',401,41,15,'posted','in',1,'2027-09-01'),('payment',402,41,15,'posted','out',1,'2027-09-02')");
+sql("INSERT INTO @payment_allocations(id,payment_id,invoice_id,amount) VALUES(401,401,201,15),(402,402,201,-15)");
+$report=Finance::integrity(1);
+check(!isset($report[401])&&!isset($report[402])&&isset($report[201]),'valid reversal pair retained and missing movement flagged');
+check(is_wp_error(Finance::reference('online',2,'')),'online reference mandatory');
+check(is_wp_error(Finance::reference('bank_transfer',3,'')),'bank reference mandatory');
+sql("UPDATE @payments SET reference='Test-Ref',method='online',account_id=2 WHERE id=201");
+check(is_wp_error(Finance::reference('online',2,' test-ref ')) && Finance::reference('bank_transfer',3,'Test-Ref')===true,'reference unique per account');
