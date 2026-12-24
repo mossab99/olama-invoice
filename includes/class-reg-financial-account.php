@@ -33,6 +33,7 @@ class Olama_Reg_Financial_Account {
     }
 
     public static function save( array $data ): int|\WP_Error {
+        if (!current_user_can('olama_manage_financial_accounts')) return new \WP_Error('forbidden','لا تملك صلاحية إدارة الحسابات.');
         $period = Olama_Reg_Fiscal_Year::posting(  );
         if ( is_wp_error( $period ) ) return $period;
 
@@ -137,6 +138,7 @@ class Olama_Reg_Financial_Account {
     }
 
     public static function set_active( int $id, bool $active ): true|\WP_Error {
+        if (!current_user_can('olama_manage_financial_accounts')) return new \WP_Error('forbidden','لا تملك صلاحية إدارة الحسابات.');
         $period = Olama_Reg_Fiscal_Year::posting(  );
         if ( is_wp_error( $period ) ) return $period;
 
