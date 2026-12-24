@@ -89,7 +89,12 @@ function olama_reg_init() {
 
     // ── Load includes ────────────────────────────────────────────────────────
     require_once OLAMA_REG_PATH . 'includes/class-reg-fiscal-year.php';
-    add_action('init', [Olama_Reg_Fiscal_Year::class, 'install'], 2);
+    if (get_option('olama_invoice_empty_install_pending')) {
+        add_action('init', static function () {
+            Olama_Reg_Fiscal_Year::install();
+            if (get_option('olama_invoice_fiscal_schema_v1')) delete_option('olama_invoice_empty_install_pending');
+        }, 2);
+    }
     add_action('olama_core_academic_context_changed', [Olama_Reg_Fiscal_Year::class, 'switched'], 10, 2);
     require_once OLAMA_REG_PATH . 'includes/class-reg-status-labels.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-id-generator.php';
@@ -147,36 +152,9 @@ function olama_reg_init() {
         new Olama_Reg_Ajax();
     }
 
-    // Only pre-2.2.1 installations need legacy migrations and participant backfill.
-    $installed = get_option( 'olama_reg_version', '0' );
-    if ( version_compare( $installed, '2.2.1', '<' ) ) {
-        Olama_Reg_Activator::upgrade();
-    }
+    // Releases install their own additive schema. Legacy upgrades are never run on page load.
     Olama_Reg_Activator::install_phase_one();
-    if ( $installed === '2.2.1' && get_option( 'olama_invoice_closer_schema' ) === '1' ) {
-        update_option( 'olama_reg_version', OLAMA_REG_VERSION );
-    }
-
-    // Versioned migrations check on admin_init (handles code updates dynamically)
-    add_action( 'admin_init', function() {
-        $target_version = '3.2.0'; // Cash-session physical-count reconciliation controls.
-        $installed_version = get_option( 'olama_registration_db_version', '0' );
-
-        if ( version_compare( $installed_version, $target_version, '<' ) ) {
-            if ( get_transient( 'olama_registration_db_upgrade_lock' ) ) {
-                return;
-            }
-
-            set_transient( 'olama_registration_db_upgrade_lock', 1, 5 * MINUTE_IN_SECONDS );
-
-            try {
-                Olama_Reg_Activator::upgrade();
-                update_option( 'olama_registration_db_version', $target_version );
-            } finally {
-                delete_transient( 'olama_registration_db_upgrade_lock' );
-            }
-        }
-    });
+    add_action('init', [Olama_Reg_Cash_Session::class, 'install_hold'], 3);
 
     // ── Load translations ────────────────────────────────────────────────────
     load_plugin_textdomain(

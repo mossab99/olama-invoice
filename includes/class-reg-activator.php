@@ -12,7 +12,16 @@ class Olama_Reg_Activator {
      * Called once on plugin activation hook.
      */
     public static function activate(): void {
-        self::upgrade();
+        global $wpdb;
+        $table = $wpdb->prefix.'olama_invoices';
+        $exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)));
+        if ($wpdb->last_error) throw new RuntimeException('Cannot identify installation');
+        if (!$exists && !get_option('olama_reg_version')) {
+            self::upgrade();
+            update_option('olama_registration_db_version','3.2.0');
+            update_option('olama_invoice_empty_install_pending',1);
+        }
+        self::install_phase_one();
     }
 
     /**

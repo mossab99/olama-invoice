@@ -120,3 +120,8 @@ check(Olama_Reg_Payment_Policy::validate_references(['reference'=>'NORMAL-1'])==
 
 foreach (['test-db.php','fix-db.php'] as $file) check(!file_exists(dirname(__DIR__).'/'.$file),"$file removed");
 check(!preg_match('/force_db_create|olama_db_cleanup/',file_get_contents(dirname(__DIR__).'/olama-registration.php')),'no maintenance query switches');
+
+check(is_wp_error(Olama_Reg_Payment_Policy::can_open_cash_session(1,2)),'cannot impersonate another cashier');
+check(is_wp_error(Olama_Reg_Payment_Policy::validate_references(['reference'=>' REVERSAL - 9'])),'spaces in reserved prefix');
+$bootstrap=file_get_contents(dirname(__DIR__).'/olama-registration.php');
+check(!str_contains($bootstrap,'Olama_Reg_Activator::upgrade()'),'no generic release backfill');
