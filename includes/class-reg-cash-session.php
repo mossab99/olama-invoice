@@ -72,53 +72,61 @@ class Olama_Reg_Cash_Session {
             return $policy;
         }
 
-        $existing = self::get_unsettled_account_session( $account_id );
-        if ( $existing ) {
-            return new \WP_Error( 'session_not_settled', __( 'The previous session for this cash account must be closed and reviewed before opening another session.', 'olama-registration' ) );
-        }
-
-        $reference = self::get_opening_reference_balance( $account_id, $date );
-        $opening_difference = round( $opening - $reference, 2 );
-        if ( abs( $opening_difference ) >= 0.01 ) {
-            if ( empty( $data['opening_variance_acknowledged'] ) ) {
-                return new \WP_Error( 'opening_variance_not_acknowledged', __( 'Confirm the opening cash difference before opening the session.', 'olama-registration' ) );
+        $failure=new \WP_Error('opening_failed','تعذر حفظ افتتاح الصندوق.');
+        if (false===$wpdb->query('START TRANSACTION')) return $failure;
+        try {
+            $claim=Olama_Reg_Request::claim('open_session');
+            if (is_wp_error($claim)) return $claim;
+            $locked=$wpdb->get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}olama_financial_accounts WHERE id=%d AND type='cash' AND is_active=1 FOR UPDATE",$account_id));
+            if (!$locked) return $failure;
+            $existing = self::get_unsettled_account_session( $account_id );
+            if ($wpdb->last_error) return $failure;
+            if ( $existing ) {
+                return new \WP_Error( 'session_not_settled', __( 'The previous session for this cash account must be closed and reviewed before opening another session.', 'olama-registration' ) );
             }
-            if ( $notes === '' ) {
-                return new \WP_Error( 'opening_variance_notes_required', __( 'Explain the opening cash difference before opening the session.', 'olama-registration' ) );
+
+            $reference = self::get_opening_reference_balance( $account_id, $date );
+            $opening_difference = round( $opening - $reference, 2 );
+            if ( abs( $opening_difference ) >= 0.01 ) {
+                if ( empty( $data['opening_variance_acknowledged'] ) ) {
+                    return new \WP_Error( 'opening_variance_not_acknowledged', __( 'Confirm the opening cash difference before opening the session.', 'olama-registration' ) );
+                }
+                if ( $notes === '' ) {
+                    return new \WP_Error( 'opening_variance_notes_required', __( 'Explain the opening cash difference before opening the session.', 'olama-registration' ) );
+                }
             }
+
+            if ( ! self::acquire_number_lock() ) {
+                return new \WP_Error( 'number_lock_failed', __( 'Could not reserve a cash session number. Please try again.', 'olama-registration' ) );
+            }
+
+            $number_locked=true;
+            $payload = [
+                'session_no'               => self::generate_session_no(),
+                'account_id'               => $account_id,
+                'cashier_id'               => $cashier_id,
+                'posting_year_id'          => $period,
+                'session_date'             => $date,
+                'opened_at'                => current_time( 'mysql' ),
+                'opening_balance'          => $opening,
+                'opening_reference_balance'=> $reference,
+                'opening_difference_amount'=> $opening_difference,
+                'expected_closing_balance' => $opening,
+                'status'                   => 'open',
+                'opening_notes'            => $notes ?: null,
+                'notes'                    => $notes ?: null,
+            ];
+
+            if (1!==$wpdb->insert(self::t('olama_cash_sessions'),$payload)) return $failure;
+            $id=(int)$wpdb->insert_id;
+            if (!self::log_audit('cash_session',$id,'cash_session_opened',null,self::get($id))
+                || false===$wpdb->query('COMMIT')) return $failure;
+            $committed=true;
+            return $id;
+        } finally {
+            if (empty($committed)) $wpdb->query('ROLLBACK');
+            if (!empty($number_locked)) self::release_number_lock();
         }
-
-        if ( ! self::acquire_number_lock() ) {
-            return new \WP_Error( 'number_lock_failed', __( 'Could not reserve a cash session number. Please try again.', 'olama-registration' ) );
-        }
-
-        $payload = [
-            'session_no'               => self::generate_session_no(),
-            'account_id'               => $account_id,
-            'cashier_id'               => $cashier_id,
-            'posting_year_id'          => $period,
-            'session_date'             => $date,
-            'opened_at'                => current_time( 'mysql' ),
-            'opening_balance'          => $opening,
-            'opening_reference_balance'=> $reference,
-            'opening_difference_amount'=> $opening_difference,
-            'expected_closing_balance' => $opening,
-            'status'                   => 'open',
-            'opening_notes'            => $notes ?: null,
-            'notes'                    => $notes ?: null,
-        ];
-
-        $result = $wpdb->insert( self::t( 'olama_cash_sessions' ), $payload );
-        self::release_number_lock();
-
-        if ( ! $result ) {
-            return new \WP_Error( 'db_error', $wpdb->last_error );
-        }
-
-        $id = (int) $wpdb->insert_id;
-        self::log_audit( 'cash_session', $id, 'cash_session_opened', null, self::get( $id ) );
-
-        return $id;
     }
 
     public static function close( int $session_id, $actual_closing_balance, string $notes = '' ): true|\WP_Error {
@@ -136,6 +144,13 @@ class Olama_Reg_Cash_Session {
         $failure = new \WP_Error( 'session_failed', 'تعذر حفظ الجلسة وسجل التدقيق.' );
         if ( false === $wpdb->query( 'START TRANSACTION' ) ) return $failure;
         try {
+            if (isset($_POST['cash_action'])) {
+                $claim=Olama_Reg_Request::claim('session_'.$status);
+                if (is_wp_error($claim)) {
+                    $wpdb->query('ROLLBACK');
+                    return $claim;
+                }
+            }
             $session = $wpdb->get_row( $wpdb->prepare(
                 'SELECT * FROM ' . self::t( 'olama_cash_sessions' ) . ' WHERE id=%d AND status=%s FOR UPDATE',
                 $session_id, $status

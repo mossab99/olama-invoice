@@ -65,3 +65,15 @@ try { Olama_Reg_Financial_Settings::save(['olama_cheque_financial_effect'=>'on_c
 catch (RuntimeException $e) { check($e->getCode()===400,'cheque policy frozen'); }
 Olama_Reg_Financial_Settings::save(['olama_require_cash_session'=>'1']);
 check($wpdb->get_var("SELECT COUNT(*) FROM {$prefix}billing_audit WHERE action='financial_settings_changed' AND actor_id=3")==1,'authorized setting audited');
+
+require_once dirname(__DIR__).'/includes/class-reg-request.php';
+Olama_Reg_Request::install();
+$_POST['finance_request_id']='d1767980-2e93-4a57-a31d-da64ec9286f6';
+$created[]='finance_requests';
+sql('START TRANSACTION');
+check(Olama_Reg_Request::claim('close')===true,'first request accepted');
+sql('ROLLBACK');
+sql('START TRANSACTION');
+check(Olama_Reg_Request::claim('close')===true,'failed transaction can be retried');
+sql('COMMIT');
+check(is_wp_error(Olama_Reg_Request::claim('close')),'duplicate cannot execute');

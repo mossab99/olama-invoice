@@ -74,7 +74,7 @@ $money = static function ( $amount ): string {
             <?php esc_html_e( 'إعدادات جلسات الصندوق', 'olama-registration' ); ?>
         </h3>
         <form method="post" class="olama-reg-grid olama-reg-grid--compact">
-            <?php wp_nonce_field( 'olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
+            <?php Olama_Reg_Request::field(); wp_nonce_field('olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
             <input type="hidden" name="cash_action" value="save_settings">
             <label style="display:flex; gap:8px; align-items:center; font-weight:800;">
                 <input type="checkbox" name="require_cash_session" value="1" <?php checked( $require_cash_session ); ?>>
@@ -95,7 +95,7 @@ $money = static function ( $amount ): string {
             <?php esc_html_e( 'فتح جلسة صندوق', 'olama-registration' ); ?>
         </h3>
         <form method="post" class="olama-reg-grid olama-reg-grid--compact os-cash-session-open-form">
-            <?php wp_nonce_field( 'olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
+            <?php Olama_Reg_Request::field(); wp_nonce_field('olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
             <input type="hidden" name="cash_action" value="open_session">
             <input type="hidden" name="cashier_id" value="<?php echo esc_attr( get_current_user_id() ); ?>">
             <div class="olama-reg-field">
@@ -204,7 +204,7 @@ $money = static function ( $amount ): string {
                                 <?php elseif ( in_array($session->status, ['open','rejected'], true) && true === Olama_Reg_Payment_Policy::can_close_cash_session($session) ) : ?>
                                     <?php if ($session->status === 'rejected') echo esc_html($session->review_notes); ?>
                                     <form method="post" class="os-cash-session-close-form" data-expected="<?php echo esc_attr( number_format( (float) $expected, 2, '.', '' ) ); ?>">
-                                        <?php wp_nonce_field( 'olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
+                                        <?php Olama_Reg_Request::field(); wp_nonce_field('olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
                                     <input type="hidden" name="cash_action" value="<?php echo $session->status === 'open' ? 'close_session' : 'recount_session'; ?>">
                                         <input type="hidden" name="session_id" value="<?php echo esc_attr( $session->id ); ?>">
                                         <label>
@@ -223,7 +223,7 @@ $money = static function ( $amount ): string {
                                     </form>
                                 <?php elseif ( $session->status === 'pending_review' && true === Olama_Reg_Payment_Policy::can_review_cash_session($session) ) : ?>
                                     <form method="post" class="os-cash-session-review-form">
-                                        <?php wp_nonce_field( 'olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
+                                        <?php Olama_Reg_Request::field(); wp_nonce_field('olama_cash_sessions_action', 'olama_cash_sessions_nonce' ); ?>
                                         <input type="hidden" name="cash_action" value="review_session">
                                         <input type="hidden" name="count_id" value="<?php echo esc_attr($session->count_id); ?>">
                                         <input type="hidden" name="session_id" value="<?php echo esc_attr( $session->id ); ?>">

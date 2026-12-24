@@ -339,7 +339,7 @@ $_pay_total = ! empty( $params )
             $choices=$wpdb->get_results("SELECT id,account_name,type FROM {$wpdb->prefix}olama_financial_accounts WHERE is_active=1 ORDER BY account_name");
         ?>
         <form method="post" class="olama-reg-section" id="correct-receipt">
-            <?php wp_nonce_field('correct_payment_'.$correct_id); ?>
+            <?php Olama_Reg_Request::field(); wp_nonce_field('correct_payment_'.$correct_id); ?>
             <input type="hidden" name="old_method" value="<?php echo esc_attr($selected_payment->method); ?>">
             <h3 class="olama-reg-section-title">تصحيح طريقة الدفع · <?php echo esc_html(Olama_Reg_Billing_Payment::get_receipt_number($selected_payment)); ?></h3>
             <div style="padding:16px">

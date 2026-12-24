@@ -29,6 +29,10 @@ final class Olama_Reg_Payment_Correction {
         $error='تعذر حفظ التصحيح. لم يتم تعديل السند.';
         if (false===$wpdb->query('START TRANSACTION')) return new WP_Error('transaction',$error);
         try {
+            if (isset($_POST['save_correction'])) {
+                $claim=Olama_Reg_Request::claim('payment_correction');
+                if (is_wp_error($claim)) throw new RuntimeException($claim->get_error_message());
+            }
             $r=$wpdb->get_row("SELECT * FROM {$p}payments WHERE id=$id FOR UPDATE");
             if ($r && $r->method==='cash') throw new RuntimeException('تغيير السند النقدي معطل لحين تفعيل الموافقة الثانية.');
             if (!$r || !self::eligible($r) || $expected!==$r->method || (int)$r->posting_year_id!==Olama_Reg_Fiscal_Year::active()) {
