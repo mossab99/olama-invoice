@@ -10,7 +10,9 @@ final class Olama_Reg_Finance_Roles {
         if (!$r || in_array($role,['administrator','subscriber'],true) || !empty($r->capabilities['manage_options'])) {
             throw new RuntimeException('Use two approved non-administrator finance roles');
         }
-        return array_keys(array_intersect_key(array_filter($r->capabilities),$catalogue));
+        $caps=array_keys(array_intersect_key(array_filter($r->capabilities),$catalogue));
+        sort($caps,SORT_STRING);
+        return $caps;
     }
 
     public static function run(string $accountant,string $manager,string $mode='preview'): array {

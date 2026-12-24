@@ -268,6 +268,7 @@ class Olama_Reg_Activator {
 
         // Backfill: migrate JSON children from olama_customers.children_names → this table
         $customers_table = $wpdb->prefix . 'olama_customers';
+        if (!$wpdb->get_var("SHOW COLUMNS FROM {$customers_table} WHERE Field='children_names'")) return;
         $customers = $wpdb->get_results( "SELECT id, customer_uid, children_names FROM {$customers_table} WHERE children_names IS NOT NULL AND children_names != '' AND children_names != '[]'" );
 
         foreach ( $customers as $cust ) {
