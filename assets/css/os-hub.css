@@ -10,7 +10,6 @@
    ══════════════════════════════════════════════════════════════════════════════ */
 :root {
     /* Layout */
-    --os-hub-max-width:        1100px;
     --os-hub-panel-radius:     12px;
     --os-hub-card-radius:      10px;
     --os-hub-tile-radius:      10px;
@@ -54,8 +53,8 @@
    PAGE WRAPPER
    ══════════════════════════════════════════════════════════════════════════════ */
 .os-hub-wrap {
-    max-width: var(--os-hub-max-width);
-    padding: 24px 0 48px;
+    margin: 10px 0 0;
+    padding: 0 0 48px;
     font-family: -apple-system, "Segoe UI", Tahoma, sans-serif;
 }
 

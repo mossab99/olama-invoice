@@ -1,4 +1,13 @@
-#oin{margin:14px 16px 0 0;font:14px/1.55 "Segoe UI",Tahoma,sans-serif;color:#162842;--navy:#10243e;--gold:#ffbe57;--line:#dce4ee}
+/* Keep the same gutters with the WordPress sidebar and in the Olama portal. */
+@media screen {
+    #wpcontent:has(#oin){padding-inline:clamp(10px, 1.1vw, 18px)}
+    #wpcontent:has(#oin) .wrap:is(.os-hub-wrap,.olama-reg-wrap){
+        max-width:none;
+        margin-inline:0!important;
+        padding-inline:0;
+    }
+}
+#oin{margin:14px 0 0;font:14px/1.55 "Segoe UI",Tahoma,sans-serif;color:#162842;--navy:#10243e;--gold:#ffbe57;--line:#dce4ee}
 #oin *{box-sizing:border-box}
 #oin [hidden]{display:none!important}
 #oin :is(a,button,summary){display:inline-flex;gap:8px;align-items:center;font:600 14px/1.55 "Segoe UI",Tahoma,sans-serif;text-decoration:none;cursor:pointer;color:inherit;border:0;background:none;padding:9px 12px;border-radius:8px;white-space:nowrap;box-shadow:none}
