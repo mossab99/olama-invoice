@@ -966,8 +966,8 @@ class Olama_Reg_Ajax
             if (!empty($child_ids_raw)) {
                 foreach ($child_ids_raw as $child_id) {
                     $child = Olama_Reg_Child::get($child_id);
-                    if (!$child)
-                        continue;
+                    if (!$child || (int)$child->customer_id!==$ext_customer)
+                        wp_send_json_error(['message'=>'الطفل لا يتبع العميل.'],422);
                     if (!empty($template_items)) {
                         foreach ($template_items as $t) {
                             $t_desc = is_object($t) ? $t->description : $t['description'];
@@ -1046,40 +1046,13 @@ class Olama_Reg_Ajax
             $invoice_data['notes'] = 'رسوم خدمة: ' . $service_type;
         }
 
-        $invoice_id = Olama_Reg_Billing_Invoice::create($invoice_data);
-
-        if (is_wp_error($invoice_id)) {
-            wp_send_json_error(['message' => $invoice_id->get_error_message()]);
-        }
-
-        $created_invoice = Olama_Reg_Billing_Invoice::get_invoice((int) $invoice_id);
-        $payment_amount = $created_invoice ? round((float) $created_invoice->balance, 2) : 0.0;
-        if ($payment_amount <= 0) {
-            Olama_Reg_Billing_Invoice::cancel((int) $invoice_id);
-            wp_send_json_error(['message' => __('لا يمكن إصدار سند بقيمة صفرية. يرجى مراجعة قيمة الخدمة والخصم.', 'olama-registration')]);
-        }
-
-        // 2. Record a single Payment
-        $payment_id = Olama_Reg_Billing_Payment::record([
-            'family_uid' => $family_uid,
-            'invoice_id' => $invoice_id,
-            'amount' => $payment_amount,
-            'payment_date' => date('Y-m-d'),
-            'method' => $payment_meth,
-            'reference' => $ref,
-            'notes' => $is_external ? 'دفعة: ' . $service_type : 'دفعة مقبوضة عن خدمات إضافية: ' . $service_type,
+        $invoice_data['due_date']=sanitize_text_field($_POST['due_date']??'');
+        $result=Olama_Reg_Finance::collectService($invoice_data,[
+            'payment_date'=>current_time('Y-m-d'),'method'=>$payment_meth,'reference'=>$ref,
+            'notes'=>'دفعة خدمة إضافية: '.$service_type,
         ]);
-
-        if (is_wp_error($payment_id)) {
-            Olama_Reg_Billing_Invoice::cancel((int) $invoice_id);
-            wp_send_json_error(['message' => $payment_id->get_error_message()]);
-        }
-
-        wp_send_json_success([
-            'message' => __('تم تسجيل الفاتورة وإصدار السند بنجاح.', 'olama-registration'),
-            'invoice_id' => $invoice_id,
-            'payment_id' => $payment_id,
-        ]);
+        if (is_wp_error($result)) wp_send_json_error(['message'=>$result->get_error_message()]);
+        wp_send_json_success($result+['message'=>'تم تسجيل الفاتورة وإصدار السند بنجاح.']);
     }
 
     // ── Settlement Receipts ───────────────────────────────────────────────────

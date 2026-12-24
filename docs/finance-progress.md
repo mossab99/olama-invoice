@@ -9,3 +9,5 @@ Phase 2a stopped at 7390a67 under the roadmap's money-conflict condition. Synthe
 The user subsequently approved only a dedicated correction exception. Work resumed on finance/phase-2. Ordinary transfer restrictions stay in place.
 
 Phase 2 gate passed. finance/phase-2 tag v2.3.0 with 182 regression checks and two package checks. ZIP in Downloads/Olama-finance-releases. Validate receipt references and precision and report payment integrity
+
+Phase 3 gate passed. finance/phase-3 tag v2.4.0 with 185 regression checks and two package checks. ZIP in Downloads/Olama-finance-releases. Collect service invoices atomically and validate contract and student ownership

@@ -2,6 +2,31 @@
 defined('ABSPATH') || exit;
 
 final class Olama_Reg_Finance {
+    private static bool $posting=false;
+
+    public static function nested(): bool { return self::$posting; }
+
+    public static function due(array $data): bool {
+        $date=$data['due_date']??'';
+        return is_string($date) && preg_match('/^(\d{4})-(\d\d)-(\d\d)$/D',$date,$m)
+            && checkdate($m[2],$m[3],$m[1]) && $date>=($data['issue_date']??'');
+    }
+
+    public static function collectService(array $invoice,array $payment) {
+        if (!empty($invoice['linked_agreement_id']) || !empty($invoice['agreement_id']) || !self::due($invoice)) {
+            return new WP_Error('service','اختر خدمة مستقلة وتاريخ استحقاق صالح.');
+        }
+        return self::run('olama_record_payments','service_receipt',$invoice['issue_date']??'',static function()use($invoice,$payment){
+            $id=Olama_Reg_Billing_Invoice::create($invoice);
+            self::ensure($id);
+            $row=Olama_Reg_Billing_Invoice::get_invoice($id);
+            self::ensure($row && $row->balance>0);
+            $receipt=Olama_Reg_Billing_Payment::record(['invoice_id'=>$id,'amount'=>$row->balance]+$payment);
+            self::ensure($receipt);
+            return ['invoice_id'=>$id,'payment_id'=>$receipt];
+        });
+    }
+
     public static function install(): void {
         global $wpdb;
         if (get_option('olama_custody_schema_v1')) return;
@@ -60,6 +85,7 @@ final class Olama_Reg_Finance {
         if (false===$wpdb->query($preview?'START TRANSACTION READ ONLY':'START TRANSACTION')) return new WP_Error('transaction','تعذر بدء العملية.');
         try {
             if (!$preview) self::ensure(Olama_Reg_Request::claim($action));
+            self::$posting=!$preview;
             $result=$callback($wpdb->prefix.'olama_',$year,$preview?'':' FOR UPDATE');
             self::ensure($result);
             self::ensure(false!==$wpdb->query($preview?'ROLLBACK':'COMMIT'));
@@ -67,7 +93,7 @@ final class Olama_Reg_Finance {
         } catch(Throwable $error) {
             $wpdb->query('ROLLBACK');
             return new WP_Error('finance_failed',$error instanceof RuntimeException?$error->getMessage():'تعذر إتمام العملية.');
-        }
+        } finally { self::$posting=false; }
     }
 
     // The residual bucket contains every amount that cannot be attributed by a line or allocation.

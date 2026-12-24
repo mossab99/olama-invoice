@@ -164,6 +164,7 @@ $custom_services = get_option( 'olama_reg_custom_services', ['دوسية', 'نش
         </div>
         
         <form id="olama-reg-invoice-form" style="margin:0;">
+            <?php Olama_Reg_Request::field(); ?><label>تاريخ الاستحقاق<input type="date" name="due_date" required></label>
             <div class="olama-reg-modal-body">
                 
                 <div class="olama-reg-section">
@@ -375,6 +376,7 @@ $custom_services = get_option( 'olama_reg_custom_services', ['دوسية', 'نش
         </div>
         
         <form id="olama-reg-custom-payment-form" style="margin:0;">
+            <?php Olama_Reg_Request::field(); ?><label>تاريخ الاستحقاق<input type="date" name="due_date" required></label><label>مرجع العملية<input name="reference" maxlength="100"></label>
             <?php wp_nonce_field( 'olama_reg_custom_payment', 'custom_payment_nonce' ); ?>
             
             <div class="olama-reg-modal-body" style="padding:20px;">

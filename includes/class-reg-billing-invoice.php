@@ -96,6 +96,9 @@ class Olama_Reg_Billing_Invoice
     {
         global $wpdb;
 
+        if (empty($data['linked_agreement_id']) && (!empty($data['agreement_id']) || !Olama_Reg_Finance::due($data))) {
+            return new WP_Error('due_required','تاريخ استحقاق الخدمة مطلوب.');
+        }
         $identity = self::resolve_payer_context($data);
         if (is_wp_error($identity)) {
             return $identity;
@@ -110,8 +113,11 @@ class Olama_Reg_Billing_Invoice
             return $year_allowed;
         }
 
+        $owner=self::validate_lines($identity,$data);
+        if (is_wp_error($owner)) return $owner;
         $linked = absint($data['linked_agreement_id'] ?? 0);
         if ($linked) {
+            if (!empty($data['service_type'])) return new WP_Error('linked_service','لا يجوز ربط خدمة إضافية بالعقد.');
             $allowed = Olama_Reg_Fiscal_Year::guard('agreement',$linked);
             if (is_wp_error($allowed)) return $allowed;
         }
@@ -269,15 +275,50 @@ class Olama_Reg_Billing_Invoice
             }
         }
 
-        self::commit_atomic($owns_transaction, 'olama_invoice_create');
-
         self::log_audit('invoice', $invoice_id, 'created', null, self::get_invoice($invoice_id));
+        if ($wpdb->last_error || false===$wpdb->query($owns_transaction?'COMMIT':'RELEASE SAVEPOINT olama_invoice_create')) {
+            self::rollback_atomic($owns_transaction,'olama_invoice_create');
+            return new WP_Error('audit','تعذر توثيق الفاتورة.');
+        }
 
         if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) && ! empty( $data['family_uid'] ) ) {
             Olama_Reg_Family_Financial_Summary::invalidate_snapshot( sanitize_text_field( $data['family_uid'] ), 0 );
         }
 
         return $invoice_id;
+    }
+
+    private static function validate_lines(array $identity,array $data): true|WP_Error {
+        global $wpdb;
+        $invalid=new WP_Error('ownership','تحقق من ارتباط العقد والرسوم والطلاب بالدافع.');
+        $link=absint($data['linked_agreement_id']??0);
+        $family=$identity['payer_type']==='family';
+        if ($link) {
+            $agreement=Olama_Reg_Agreement::get($link);
+            if (!$agreement || $agreement->payer_type!==$identity['payer_type'] ||
+                (int)$agreement->academic_year_id!==(int)$data['academic_year_id']) return $invalid;
+            if ($family) {
+                $owner=Olama_Reg_Core_Gateway::family((string)($agreement->family_uid?:$agreement->payer_id));
+                if (!$owner || $owner->family_uid!==$identity['family_uid']) return $invalid;
+            } elseif ((int)($agreement->customer_id?:$agreement->payer_id)!==(int)$identity['customer_id']) return $invalid;
+        }
+        $seen=[];
+        foreach (array_merge($data['items']??[],[['ext_child_id'=>$data['ext_child_id']??0]]) as $i=>$item) {
+            if (!empty($item['ext_child_id'])) {
+                $child=Olama_Reg_Child::get((int)$item['ext_child_id']);
+                if ($family || !$child || (int)$child->customer_id!==(int)$identity['customer_id']) return $invalid;
+            }
+            if (!$family && !empty($item['student_uid'])) return $invalid;
+            if ($link && $i<count($data['items']??[])) {
+                $id=(int)($item['agreement_fee_id']??0);
+                $fee=Olama_Reg_Agreement_Fees::get($id);
+                if (!$fee || isset($seen[$id]) || (int)$fee->agreement_id!==$link ||
+                    (string)($fee->student_uid??'')!==(string)($item['student_uid']??'') ||
+                    (float)$fee->net_amount!==(float)($item['unit_price']??-1) || ($item['quantity']??1)!=1) return $invalid;
+                $seen[$id]=true;
+            }
+        }
+        return true;
     }
 
     private static function resolve_payer_context(array $data): array|\WP_Error
@@ -432,6 +473,14 @@ class Olama_Reg_Billing_Invoice
             return new \WP_Error('invalid_discount', __('Invoice discount cannot be negative.', 'olama-registration'));
         }
 
+        if (!empty($data['items']) || isset($data['ext_child_id']) || isset($data['family_uid'])) {
+            $owner=(array)$before;
+            if (isset($identity) && ($identity['family_uid']!==$before->family_uid || $identity['customer_id']!=$before->customer_id)) {
+                return new WP_Error('owner_change','لا يمكن نقل الفاتورة إلى دافع آخر.');
+            }
+            $valid=self::validate_lines($owner,['linked_agreement_id'=>$agreement_id,'academic_year_id'=>$before->academic_year_id]+$data);
+            if (is_wp_error($valid)) return $valid;
+        }
         $prepared_update_items = null;
         if (isset($data['items']) && is_array($data['items'])) {
             $prepared_update_items = [];

@@ -597,6 +597,7 @@ $_inv_stats = $wpdb->get_row(
             </div>
             
             <form id="olama-reg-invoice-form" style="margin:0;">
+            <?php Olama_Reg_Request::field(); ?><label>تاريخ الاستحقاق<input type="date" name="due_date" required></label>
                 <div class="olama-reg-modal-body">
                     
                     <div class="olama-reg-section">

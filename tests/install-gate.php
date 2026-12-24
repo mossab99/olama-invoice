@@ -100,3 +100,25 @@ if (get_role('olama_accountant')->has_cap('olama_reverse_payments') || !get_role
 $run('rollback');
 if ($run('preview')['before']!=$plan['before']) throw new Exception('rollback');
 echo "PASS actual Olama Users registry and role round trip\n";
+
+class Olama_Reg_Academic_Year_Context {
+    static function core_study_year($id){return '2026-2027';}
+    static function assert_writable($id){return true;}
+}
+class Olama_Reg_Core_Gateway {
+    static function family($ref){return (object)['family_uid'=>'FTEST','oracle_family_id'=>'TEST','display_name'=>'Synthetic'];}
+    static function student($ref){return (object)['family_uid'=>'OTHER','student_uid'=>$ref];}
+}
+foreach (['billing-invoice','billing-payment','payment-policy','payment-method-details','cash-session','custody'] as $file) require_once $plugin."includes/class-reg-$file.php";
+wp_get_current_user()->add_cap('olama_record_payments');
+$service=['family_uid'=>'FTEST','issue_date'=>'2026-09-01','due_date'=>'2026-10-01','academic_year_id'=>1,'status'=>'issued','items'=>[['description'=>'service','quantity'=>1,'unit_price'=>12]]];
+$_POST['finance_request_id']=wp_generate_uuid4();
+$baseline=Olama_Reg_Reconciliation::snapshot();
+$bad=$service;
+$bad['items'][0]['student_uid']='WRONG';
+if (!is_wp_error(Olama_Reg_Billing_Invoice::create($bad))) throw new Exception('foreign student');
+$result=Olama_Reg_Finance::collectService($service,['method'=>'online','payment_date'=>'2026-09-01']);
+if (!is_wp_error($result) || Olama_Reg_Reconciliation::compare($baseline,Olama_Reg_Reconciliation::snapshot())) throw new Exception('orphan invoice');
+$ok=Olama_Reg_Billing_Invoice::create($service);
+if(is_wp_error($ok)) throw new Exception($ok->get_error_message());
+echo "PASS service creation, foreign student denial and receipt failure rollback\n";

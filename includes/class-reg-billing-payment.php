@@ -78,6 +78,11 @@ class Olama_Reg_Billing_Payment {
         }
 
         $family_uid = (string) ( $invoice->family_uid ?? '' );
+        if ((!empty($data['family_uid']) && !in_array((string)$data['family_uid'],[$family_uid,(string)($invoice->oracle_family_id??'')],true) && empty($invoice->ext_customer_id))
+            || (!empty($data['agreement_id']) && (int)$data['agreement_id']!==(int)$invoice->agreement_id)
+            || (!empty($data['ext_customer_id']) && (int)$data['ext_customer_id']!==(int)$invoice->ext_customer_id)) {
+            return new WP_Error('payer_mismatch','بيانات الدافع لا تتطابق مع الفاتورة.');
+        }
 
         $payment_date = self::normalize_payment_date( (string) ( $data['payment_date'] ?? '' ) );
         if ( is_wp_error( $payment_date ) ) {
@@ -166,7 +171,8 @@ class Olama_Reg_Billing_Payment {
         ];
 
         // ── Transaction: insert payment + update totals ────────────────────────
-        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+        $nested=Olama_Reg_Finance::nested();
+        if ( false === $wpdb->query( $nested?'SAVEPOINT payment_part':'START TRANSACTION' ) ) {
             return new \WP_Error( 'db_error', $wpdb->last_error );
         }
 
@@ -250,16 +256,20 @@ class Olama_Reg_Billing_Payment {
             }
         }
 
-        $committed = $wpdb->query( 'COMMIT' );
+        self::log_audit( 'payment', $payment_id, 'payment_created', null,
+            self::get_payment_row( $payment_id ) );
+        if ($wpdb->last_error) {
+            self::release_number_lock();
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('audit','تعذر تسجيل تدقيق السند.');
+        }
+        $committed = $wpdb->query( $nested?'RELEASE SAVEPOINT payment_part':'COMMIT' );
         self::release_number_lock();
         if ( false === $committed ) {
             $wpdb->query( 'ROLLBACK' );
             return new \WP_Error( 'commit_failed', __( 'تعذر تأكيد حفظ السند. تحقق من سجل السندات قبل إعادة المحاولة.', 'olama-registration' ) );
         }
 
-        // Audit
-        self::log_audit( 'payment', $payment_id, 'payment_created', null,
-            self::get_payment_row( $payment_id ) );
 
         if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) && ! empty( $family_uid ) ) {
             Olama_Reg_Family_Financial_Summary::invalidate_snapshot( $family_uid, 0 );
@@ -340,7 +350,8 @@ class Olama_Reg_Billing_Payment {
             'notes'          => sanitize_textarea_field( $notes ) ?: __( 'عكس سند قبض رقم', 'olama-registration' ) . ' #' . $id,
         ];
 
-        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
+        $nested=Olama_Reg_Finance::nested();
+        if ( false === $wpdb->query( $nested?'SAVEPOINT payment_part':'START TRANSACTION' ) ) {
             return new \WP_Error( 'db_error', $wpdb->last_error );
         }
         $locked_invoice = $wpdb->get_var( $wpdb->prepare(
@@ -424,14 +435,20 @@ class Olama_Reg_Billing_Payment {
             return $movement;
         }
 
-        $committed = $wpdb->query( 'COMMIT' );
+        self::log_audit( 'payment', $id, 'payment_reversed', $payment, self::get_payment_row( $id ) );
+        if ($wpdb->last_error) {
+            self::release_number_lock();
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('audit','تعذر تسجيل تدقيق السند.');
+        }
+        $committed = $wpdb->query( $nested?'RELEASE SAVEPOINT payment_part':'COMMIT' );
         self::release_number_lock();
         if ( false === $committed ) {
             $wpdb->query( 'ROLLBACK' );
             return new \WP_Error( 'commit_failed', __( 'تعذر تأكيد حفظ السند. تحقق من سجل السندات قبل إعادة المحاولة.', 'olama-registration' ) );
         }
 
-        self::log_audit( 'payment', $id, 'payment_reversed', $payment, self::get_payment_row( $id ) );
+
 
         if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) && $payment && ! empty( $payment->family_uid ) ) {
             Olama_Reg_Family_Financial_Summary::invalidate_snapshot( $payment->family_uid, 0 );
