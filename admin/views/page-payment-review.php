@@ -5,7 +5,11 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 $notice = '';
-if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
+if (isset($_POST['cheque_action'])) {
+    check_admin_referer('olama_cheque');
+    $result=Olama_Reg_Cheque_Book::transition(absint($_POST['cheque_id']),sanitize_key($_POST['cheque_action']),sanitize_text_field($_POST['event_date']),absint($_POST['bank']??0),sanitize_text_field($_POST['reason']??''));
+    $notice=is_wp_error($result)?$result->get_error_message():'تم تسجيل حركة الشيك.';
+} elseif ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
     check_admin_referer( 'olama_payment_review_settings', 'olama_payment_review_nonce' );
     Olama_Reg_Financial_Settings::save( [
         'olama_bank_transfer_immediate_posting' => !empty($_POST['bank_transfer_immediate']) ? '1' : '0',
@@ -27,10 +31,11 @@ $money = static function ( $amount ): string {
     <div class="olama-reg-page-header">
         <h1>
             <span class="dashicons dashicons-yes-alt"></span>
-            <?php esc_html_e( 'مراجعة التحويلات والمدفوعات الإلكترونية', 'olama-registration' ); ?>
+            <?php esc_html_e( 'الشيكات ومراجعة التحويلات والمدفوعات الإلكترونية', 'olama-registration' ); ?>
         </h1>
     </div>
 
+    <?php $cheque_manage=true; include __DIR__.'/partial-cheque-book.php'; ?>
     <div id="olama-reg-notice" class="olama-reg-notice" style="display:none;"></div>
     <?php if ( $notice ) : ?>
         <div class="notice notice-success is-dismissible"><p><?php echo esc_html( $notice ); ?></p></div>

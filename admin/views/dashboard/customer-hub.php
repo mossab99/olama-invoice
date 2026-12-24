@@ -376,6 +376,7 @@ $custom_services = get_option( 'olama_reg_custom_services', ['دوسية', 'نش
         </div>
         
         <form id="olama-reg-custom-payment-form" style="margin:0;">
+            <div class="cheque-fields" style="display:none"><label>البنك المسحوب عليه<input name="bank_name"></label> <label>استحقاق الشيك<input type="date" name="cheque_due"></label></div>
             <?php Olama_Reg_Request::field(); ?><label>تاريخ الاستحقاق<input type="date" name="due_date" required></label><label>مرجع العملية<input name="reference" maxlength="100"></label>
             <?php wp_nonce_field( 'olama_reg_custom_payment', 'custom_payment_nonce' ); ?>
             

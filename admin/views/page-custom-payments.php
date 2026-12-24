@@ -20,6 +20,7 @@ if (isset($_GET['from_agreement']) || isset($_GET['fee_ids']) || isset($_GET['ag
 
     <div class="olama-reg-box" style="max-width: 860px; margin-top: 20px;">
         <form id="olama-reg-custom-payment-form">
+            <div class="cheque-fields" style="display:none"><label>البنك المسحوب عليه<input name="bank_name"></label> <label>استحقاق الشيك<input type="date" name="cheque_due"></label></div>
             <?php Olama_Reg_Request::field(); ?><label>تاريخ الاستحقاق<input type="date" name="due_date" required></label>
             <?php wp_nonce_field( 'olama_reg_custom_payment', 'custom_payment_nonce' ); ?>
             

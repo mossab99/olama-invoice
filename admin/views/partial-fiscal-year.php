@@ -76,3 +76,5 @@ $events = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->prefix}olama_
     echo '</tr>';
 } ?>
 </tbody></table></details>
+
+<?php include __DIR__.'/partial-cheque-book.php'; ?>

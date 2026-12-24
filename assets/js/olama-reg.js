@@ -989,7 +989,8 @@
         ajax('olama_reg_create_invoice', formData, $btn)
             .done(res => {
                 if (res.success) {
-                    showNotice(R.strings.saved);
+                    delete this.dataset.request;
+                    showNotice(res.data?.message || R.strings.saved);
                     if ($('#os-hub-data').length) {
                         $('#olama-reg-invoice-modal').fadeOut(200);
                         $(document).trigger('osHub:invoiceSaved', [res.data]);
@@ -1442,6 +1443,7 @@
                                         <option value="online">دفع إلكتروني</option>
                                     </select>
                                 </div>
+                                <div class="cheque-fields" style="display:none"><label>البنك المسحوب عليه<input name="bank_name"></label> <label>استحقاق الشيك<input type="date" name="cheque_due"></label></div>
                                 <div class="olama-reg-field" id="pay_reference_wrap">
                                     <label for="pay_reference">رقم المرجع / الشيك</label>
                                     <input type="text" id="pay_reference" name="reference" placeholder="رقم المعاملة أو رقم الشيك...">
@@ -1579,19 +1581,26 @@
         $('#olama-reg-payment-modal').fadeOut(200);
     });
 
+    $(document).on('change', '#olama-reg-custom-payment-form [name="payment_method"]', function () {
+        $(this.form).find('.cheque-fields').toggle(this.value === 'cheque');
+    });
+
     function syncPaymentReferenceField() {
         const isCheque = $('#pay_method').val() === 'cheque';
         const $wrap = $('#pay_reference_wrap');
         const $input = $('#pay_reference');
 
-        $wrap.toggle(isCheque);
+        const needsRef = ['bank_transfer','online','cheque'].includes($('#pay_method').val());
+        $('#olama-reg-payment-form .cheque-fields').toggle(isCheque).find('input').prop('required',isCheque);
+        $wrap.toggle(needsRef);
         $wrap.toggleClass('olama-reg-field--required', isCheque);
-        $input.prop('required', isCheque);
+        $input.prop('required', needsRef);
 
         if (isCheque) {
             $wrap.find('label').text('رقم الشيك');
             $input.attr('placeholder', 'أدخل رقم الشيك...');
         } else {
+            $wrap.find('label').text('مرجع العملية');
             $input.val('');
         }
     }
@@ -1651,10 +1660,13 @@
             formData[this.name] = $(this).val();
         });
 
+        if (!this.dataset.request) this.dataset.request = crypto.randomUUID();
+        formData.finance_request_id = this.dataset.request;
         ajax('olama_reg_record_payment', formData, $btn)
             .done(res => {
                 if (res.success) {
-                    showNotice(R.strings.saved);
+                    delete this.dataset.request;
+                    showNotice(res.data?.message || R.strings.saved);
                     if ($('#os-hub-data').length) {
                         $('#olama-reg-payment-modal').fadeOut(200);
                         $(document).trigger('osHub:paymentSaved', [res.data]);

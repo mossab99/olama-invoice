@@ -5,9 +5,12 @@ os.chdir(root)
 if not os.environ.get('OLAMA_TEST_PORT'):sys.exit('Dedicated test port required')
 def run(*cmd):
     return sp.run(cmd,check=True,stdout=sp.PIPE).stdout.decode('utf-8','replace')
-for path in (*root.rglob('*.php'),*root.rglob('*.js')):
+from concurrent.futures import ThreadPoolExecutor
+def lint(path):
     if '.git' not in path.parts:
         run('php','-l',str(path)) if path.suffix=='.php' else run('node','--check',str(path))
+with ThreadPoolExecutor(4) as workers:
+    list(workers.map(lint,(*root.rglob('*.php'),*root.rglob('*.js'))))
 print('Syntax passed')
 run('git','diff','--check')
 for name in ('agreement-integrity','navigation','customer-audit','fiscal-year-mysql','finance-roles'):
@@ -17,5 +20,5 @@ for name in ('agreement-integrity','navigation','customer-audit','fiscal-year-my
 if len(sys.argv)>1:
     run(sys.executable,'tests/package.py',sys.argv[1])
     output=run('php','tests/install-gate.php',sys.argv[1])
-    if output.count('PASS')<2 or 'Warning:' in output or 'database error' in output:sys.exit(output)
+    if output.count('PASS')<6 or 'Warning:' in output or 'database error' in output:sys.exit(output)
     print(output)

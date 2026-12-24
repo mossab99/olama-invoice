@@ -1072,7 +1072,7 @@ function olama_reg_statement_text( string $key ): string {
                 </table>
             </div>
         </div>
-    <?php elseif ( $active_tab === 'cheques' ) : ?>
+    <?php elseif ( $active_tab === 'cheques' ) : include __DIR__.'/partial-cheque-book.php'; ?>
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-filter"></span>

@@ -695,6 +695,11 @@ class Olama_Reg_Ajax
         if ( ! Olama_Reg_Payment_Policy::current_user_can_any( [ 'olama_record_payments' ] ) ) {
             wp_send_json_error(['message' => __('Unauthorized.', 'olama-registration')], 403);
         }
+        if (($_POST['method']??'')==='cheque') {
+            $id=Olama_Reg_Cheque_Book::receive($_POST);
+            if (is_wp_error($id)) wp_send_json_error(['message'=>$id->get_error_message()]);
+            wp_send_json_success(['cheque_id'=>$id,'message'=>'تم استلام الشيك بانتظار التحصيل.']);
+        }
         $result = Olama_Reg_Billing_Payment::record($_POST);
 
         if (is_wp_error($result)) {
@@ -1049,10 +1054,11 @@ class Olama_Reg_Ajax
         $invoice_data['due_date']=sanitize_text_field($_POST['due_date']??'');
         $result=Olama_Reg_Finance::collectService($invoice_data,[
             'payment_date'=>current_time('Y-m-d'),'method'=>$payment_meth,'reference'=>$ref,
+            'bank_name'=>$_POST['bank_name']??'','cheque_due'=>$_POST['cheque_due']??'',
             'notes'=>'دفعة خدمة إضافية: '.$service_type,
         ]);
         if (is_wp_error($result)) wp_send_json_error(['message'=>$result->get_error_message()]);
-        wp_send_json_success($result+['message'=>'تم تسجيل الفاتورة وإصدار السند بنجاح.']);
+        wp_send_json_success($result+['message'=>isset($result['cheque_id'])?'تم استلام الشيك بانتظار التحصيل.':'تم تسجيل الفاتورة وإصدار السند بنجاح.']);
     }
 
     // ── Settlement Receipts ───────────────────────────────────────────────────
