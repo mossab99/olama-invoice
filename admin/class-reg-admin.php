@@ -435,6 +435,7 @@ class Olama_Reg_Admin {
      * Intercept print actions early in admin_init to output pure HTML/CSS without WP Admin wrappers.
      */
     public function handle_print_actions(): void {
+        if (isset($_GET['of_excel']) && in_array($_GET['page']??'',['olama-registration-payments','olama-registration-reports'],true)) Olama_Reg_Reports_Desk::export();
         if (($_GET['page']??'')==='olama-registration-custom-payments') {
             wp_safe_redirect(add_query_arg(['page'=>'olama-registration-payments','collect'=>1,'service'=>1]+array_intersect_key($_GET,array_flip(['family_uid','customer_uid'])),admin_url('admin.php')));
             exit;

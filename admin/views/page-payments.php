@@ -34,6 +34,7 @@ if ($action === 'print_receipt' && $payment_id) {
     }
 
     $payment = $receipt['payment'];
+    if (Olama_Reg_Cash_Session::blind() && $payment->received_by!=get_current_user_id()) wp_die('غير مصرح');
     $invoice = $receipt['invoice'];
     $family = $receipt['family'];
     $statement = $invoice && !empty($payment->family_uid) && $invoice->family_uid === $payment->family_uid
@@ -271,64 +272,9 @@ $filter_method = sanitize_text_field($_GET['method'] ?? '');
 $search_q = sanitize_text_field($_GET['s'] ?? '');
 
 $blind=Olama_Reg_Cash_Session::blind();
-$where = $blind?'p.received_by='.(int)get_current_user_id():'1=1';
-if (!empty($_GET['missing'])) $where.=" AND p.method IN ('online','bank_transfer') AND TRIM(COALESCE(p.reference,''))=''";
-$params = [];
-
-if ($posting_year) {
-    $where .= ' AND p.posting_year_id=%d';
-    $params[] = $posting_year;
-}
-if ($filter_method) {
-    $where .= " AND p.method = %s";
-    $params[] = $filter_method;
-}
-if ($search_q) {
-    $like = '%' . $wpdb->esc_like($search_q) . '%';
-    $where .= " AND (p.payment_no LIKE %s OR p.family_uid LIKE %s OR i.invoice_number LIKE %s OR f.sponsor_full_name LIKE %s OR f.father_name LIKE %s OR c.customer_name LIKE %s OR c.customer_uid LIKE %s)";
-    $params[] = $like;
-    $params[] = $like;
-    $params[] = $like;
-    $params[] = $like;
-    $params[] = $like;
-    $params[] = $like;
-    $params[] = $like;
-}
-
-$query = "SELECT p.*, i.invoice_number, COALESCE(f.sponsor_full_name, f.father_name, f.mother_name, c.customer_name, '') AS father_first_name, '' AS father_family_name, u.display_name AS received_by_name, a.account_name, cs.session_no
-          FROM " . $wpdb->prefix . "olama_payments p
-          LEFT JOIN " . $wpdb->prefix . "olama_invoices i ON i.id = p.invoice_id
-          LEFT JOIN " . olama_core()->read_models()->table( 'families' ) . " f
-            ON f.family_uid = p.family_uid
-            OR (f.oracle_family_id = COALESCE(NULLIF(p.oracle_family_id, ''), p.family_uid))
-          LEFT JOIN " . $wpdb->prefix . "olama_customers c ON c.customer_uid = p.family_uid OR c.id = i.ext_customer_id
-          LEFT JOIN {$wpdb->users} u ON u.ID = p.received_by
-          LEFT JOIN " . $wpdb->prefix . "olama_financial_accounts a ON a.id = p.account_id
-          LEFT JOIN " . $wpdb->prefix . "olama_cash_sessions cs ON cs.id = p.cash_session_id
-          WHERE {$where}
-          ORDER BY p.payment_date DESC, p.id DESC";
-
-if (!empty($params)) {
-    $payments = $wpdb->get_results($wpdb->prepare($query, ...$params)) ?: [];
-} else {
-    $payments = $wpdb->get_results($query) ?: [];
-}
-?>
-<?php
-// Aggregate totals for the current filter
- $payments=Olama_Reg_Collection::collapse($payments);
-$_pay_total_query = "SELECT COALESCE(SUM(p.amount),0)
-          FROM " . $wpdb->prefix . "olama_payments p
-          LEFT JOIN " . $wpdb->prefix . "olama_invoices i ON i.id = p.invoice_id
-          LEFT JOIN " . olama_core()->read_models()->table( 'families' ) . " f
-            ON f.family_uid = p.family_uid
-            OR (f.oracle_family_id = COALESCE(NULLIF(p.oracle_family_id, ''), p.family_uid))
-          LEFT JOIN " . $wpdb->prefix . "olama_customers c ON c.customer_uid = p.family_uid OR c.id = i.ext_customer_id
-          WHERE {$where}
-            AND (p.status IS NULL OR p.status = '' OR p.status IN ('posted','reversed'))";
-$_pay_total = ! empty( $params )
-    ? $wpdb->get_var( $wpdb->prepare( $_pay_total_query, ...$params ) )
-    : $wpdb->get_var( $_pay_total_query );
+$ledger=Olama_Reg_Reports_Desk::receipts($_GET);
+if (is_wp_error($ledger)) wp_die(esc_html($ledger->get_error_message()));
+$payments=$ledger['rows'];
 ?>
 <div class="wrap olama-reg-wrap" dir="rtl">
 
@@ -338,15 +284,15 @@ $_pay_total = ! empty( $params )
             <?php esc_html_e('سجل السندات والمدفوعات المستلمة', 'olama-registration'); ?>
         </h1>
         <div style="display:flex; gap:12px; align-items:center;">
-            <?php if (!$blind): ?><span class="olama-reg-uid-badge olama-reg-uid-badge--lg"
-                style="background:linear-gradient(135deg,#2E7D32,#1B5E20);">
-                <?php echo esc_html(number_format((float) $_pay_total, 2)); ?>
-                <?php esc_html_e('إجمالي المحصل', 'olama-registration'); ?>
-            </span><?php endif; ?>
+            <?php if (isset($ledger['totals'])): $t=$ledger['totals']; ?>
+            <div class="of-filter">الإجمالي <bdi><?= number_format($t->gross??0,2) ?></bdi> المعكوس <bdi><?= number_format($t->reversed??0,2) ?></bdi> الصافي <bdi><?= number_format($t->net??0,2) ?></bdi></div>
+            <?php endif; if (current_user_can('olama_record_payments')): ?>
             <button class="olama-reg-btn olama-reg-btn--primary" id="olama-reg-open-general-payment-btn">
                 <span class="dashicons dashicons-plus"></span>
                 <?php esc_html_e('تسجيل دفعة', 'olama-registration'); ?>
             </button>
+            <?php endif; ?>
+            <a class="button" href="<?= esc_url(wp_nonce_url(add_query_arg('of_excel','receipts'),'of_excel')) ?>">تصدير Excel</a>
         </div>
     </div>
 
@@ -402,7 +348,7 @@ $_pay_total = ! empty( $params )
 
     <!-- ── FILTERS BAR ─────────────────────────────────────────────── -->
     <div class="olama-reg-filter-bar">
-        <form method="get" class="olama-reg-filter-form">
+        <form method="get" class="olama-reg-filter-form of-filter">
             <?php Olama_Reg_Fiscal_Year::selector($posting_year); ?>
             <input type="hidden" name="page" value="olama-registration-payments">
 
@@ -427,7 +373,14 @@ $_pay_total = ! empty( $params )
                         <?php esc_html_e('دفع إلكتروني', 'olama-registration'); ?></option>
                 </select>
             </div>
-
+            <div class="of-filter">
+            <?php foreach (['date_from'=>'من تاريخ','date_to'=>'إلى تاريخ','cashier'=>'معرّف المحاسب','account'=>'رقم الحساب','session'=>'معرّف الجلسة'] as $k=>$label):
+                if ($blind && $k==='cashier') continue; ?>
+                <label><?= esc_html($label) ?> <input type="<?= str_starts_with($k,'date')?'date':'number' ?>" name="<?= esc_attr($k) ?>" value="<?= esc_attr(sanitize_text_field($_GET[$k]??'')) ?>"></label>
+            <?php endforeach; ?>
+            <label><input name="missing" type="checkbox" value="1" <?php checked(!empty($_GET['missing'])); ?>>دون مرجع</label>
+            <label><input name="reversed" type="checkbox" value="1" <?php checked(!empty($_GET['reversed'])); ?>>العمليات المعكوسة</label>
+            </div>
             <div class="olama-reg-filter-group">
                 <button type="submit" class="olama-reg-btn olama-reg-btn--primary">
                     <span class="dashicons dashicons-search"></span>
@@ -443,7 +396,7 @@ $_pay_total = ! empty( $params )
             <span class="dashicons dashicons-list-view"></span>
             <?php esc_html_e('عمليات القبض المسجلة', 'olama-registration'); ?>
         </h3>
-        <div class="olama-reg-table-wrap">
+        <div class="olama-reg-table-wrap of-scroll">
             <table class="olama-reg-fin-table">
                 <thead>
                     <tr>
@@ -509,7 +462,7 @@ $_pay_total = ! empty( $params )
                                 <td><?php echo esc_html(Olama_Reg_Billing_Payment::get_status_label($pay)); ?></td>
                                 <td><?php echo esc_html($pay->account_name ?: '—'); ?></td>
                                 <td><?php echo esc_html($pay->session_no ?: '—'); ?></td>
-                                <td><?php echo esc_html($pay->reference ?: '—'); ?></td>
+                                <td><?php echo esc_html($pay->reference ?: (in_array($pay->method,['online','bank_transfer'],true)?'ينقص المرجع':'—')); ?></td>
                                 <td><?php echo esc_html($pay->received_by_name); ?></td>
                                 <td style="text-align:center;">
                                     <a href="<?php echo esc_url(add_query_arg(['action' => 'print_receipt', 'id' => $pay->id], admin_url('admin.php?page=olama-registration-payments'))); ?>"
@@ -520,7 +473,7 @@ $_pay_total = ! empty( $params )
                                     <?php if ($can_correct && (int)$pay->posting_year_id===$active_period && Olama_Reg_Payment_Correction::eligible($pay)) : ?>
                                         <a class="button button-small" href="<?php echo esc_url(add_query_arg('correct_method',(int)$pay->id).'#correct-receipt'); ?>">تصحيح طريقة الدفع</a>
                                     <?php endif; ?>
-                                    <?php if ((float) $pay->amount > 0 && $pay->method !== 'reversal'): 
+                                    <?php if (current_user_can('olama_reverse_payments') && (float)$pay->amount>0 && in_array($pay->status,['posted','reversed'],true) && $pay->method!=='reversal'):
                                         $is_already_reversed = in_array((int) $pay->id, $reversed_ids, true) || (string)($pay->status ?? '') === 'reversed';
                                         if ($is_already_reversed):
                                     ?>
@@ -544,6 +497,10 @@ $_pay_total = ! empty( $params )
                 </tbody>
             </table>
         </div>
-    </div>
+    <nav class="of-pages" aria-label="صفحات السندات">
+    <?php if ($ledger['page']>1): ?><a class="button" href="<?= esc_url(add_query_arg('pg',$ledger['page']-1)) ?>">الأحدث</a><?php endif; ?>
+    <?= esc_html(sprintf('%d سند · الصفحة %d من %d',$ledger['count'],$ledger['page'],$ledger['pages'])) ?>
+    <?php if ($ledger['page']<$ledger['pages']): ?><a class="button" href="<?= esc_url(add_query_arg('pg',$ledger['page']+1)) ?>">الأقدم</a><?php endif; ?>
+    </nav>
 
 </div>
