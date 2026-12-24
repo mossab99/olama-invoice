@@ -10,6 +10,7 @@ class Olama_Reg_Admin {
     private array $finance_pages = [];
 
     public function __construct() {
+        add_action('wp_ajax_olama_finance_find',[$this,'find']);
         add_action('in_admin_header', [$this,'finance_navigation']);
         add_action( 'admin_menu',             [ $this, 'register_menu' ] );
         add_action( 'admin_enqueue_scripts',  [ $this, 'enqueue_assets' ] );
@@ -161,6 +162,28 @@ class Olama_Reg_Admin {
         }
     }
 
+    public function find(): void {
+        global $wpdb;
+        check_ajax_referer('finance_find');
+        $q=trim(sanitize_text_field(wp_unslash($_POST['q']??'')));
+        if (mb_strlen($q)<2) wp_send_json_success([]);
+        $items=[];
+        $add=static function($group,$label,$suffix,$params)use(&$items) {
+            $items[$group][]=['label'=>$label,'url'=>add_query_arg(['page'=>'olama-registration'.$suffix]+$params,admin_url('admin.php'))];
+        };
+        if (current_user_can('olama_manage_registration_families')) {
+            foreach(Olama_Reg_Family::search($q,6) as $f) $add('العائلات',$f->name.' · '.$f->uid,'',['family_uid'=>$f->uid]);
+            foreach(Olama_Reg_Core_Gateway::search_students($q,6) as $s) $add('الطلاب',$s->student_name,'',['family_uid'=>$s->oracle_family_id??$s->family_uid]);
+        }
+        foreach (['payments'=>['payment_no','السندات'],'invoices'=>['invoice_number','الفواتير'],'agreements'=>['agreement_number','العقود']] as $table=>[$field,$title]) {
+            if (!current_user_can('olama_manage_registration_'.$table)) continue;
+            $scope=$table==='payments' && Olama_Reg_Cash_Session::blind()?' AND received_by='.(int)get_current_user_id():'';
+            foreach ($wpdb->get_results($wpdb->prepare("SELECT id,$field code FROM {$wpdb->prefix}olama_$table WHERE $field LIKE %s $scope ORDER BY id DESC LIMIT 6",'%'.$wpdb->esc_like($q).'%')) as $row)
+                $add($title,$row->code,'-'.$table,$table==='agreements'?['action'=>'edit','id'=>$row->id]:['s'=>$row->code]);
+        }
+        wp_send_json_success($items);
+    }
+
     public function finance_navigation(): void {
         $page = sanitize_key($_GET['page'] ?? '');
         if (!isset($this->finance_pages[$page])) return;
@@ -304,6 +327,9 @@ class Olama_Reg_Admin {
         wp_enqueue_script('olama-invoice-nav', OLAMA_REG_URL.'assets/js/invoice-nav.js',
             [], filemtime(OLAMA_REG_PATH.'assets/js/invoice-nav.js'), true);
 
+        wp_localize_script('olama-invoice-nav','olamaFind',['nonce'=>wp_create_nonce('finance_find')]);
+        if (get_option('olama_legacy_layout','0')!=='1')
+            wp_enqueue_style('olama-design',OLAMA_REG_URL.'assets/css/finance.css',['olama-invoice-nav'],OLAMA_REG_VERSION);
         // ── Hub-only assets ───────────────────────────────────────────────────
         if ( isset( $_GET['page'] ) && $_GET['page'] === 'olama-registration' ) {
             wp_enqueue_style(

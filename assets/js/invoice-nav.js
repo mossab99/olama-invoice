@@ -19,7 +19,34 @@
     }
     const normalize = s => s.toLowerCase().replace(/[أإآ]/g,'ا').replace(/[\u064B-\u065F]/g,'').trim();
     let reportsOnly = false;
+    let timer, serial=0;
+    const found=drawer.querySelector('#of-found');
     function filter() {
+        const key=++serial;
+        clearTimeout(timer);
+        found.replaceChildren();
+        if (!reportsOnly && input.value.trim().length>=2 && window.olamaFind) {
+            timer=setTimeout(async () => {
+                try {
+                    const body=new URLSearchParams({action:'olama_finance_find',q:input.value,_ajax_nonce:olamaFind.nonce});
+                    const res=await fetch(window.ajaxurl,{method:'POST',body});
+                    const data=await res.json();
+                    if (key!==serial || !data.success) return;
+                    for (const [label,list] of Object.entries(data.data)) {
+                        const h=document.createElement('h3');
+                        h.textContent=label;
+                        found.append(h);
+                        for (const item of list) {
+                            const a=document.createElement('a');
+                            a.href=item.url;
+                            a.textContent=item.label;
+                            found.append(a);
+                        }
+                        drawer.querySelector('p').hidden=true;
+                    }
+                } catch { if (key===serial) found.textContent='تعذر تحميل النتائج'; }
+            },250);
+        }
         const term = normalize(input.value);
         let count = 0;
         drawer.querySelectorAll('section').forEach(section => {
@@ -75,3 +102,7 @@
         open('all');
     });
 })();
+
+window.addEventListener('load',()=>{
+    if(new URLSearchParams(location.search).get('collect')==='1') document.getElementById('olama-reg-open-general-payment-btn')?.click();
+});

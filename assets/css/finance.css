@@ -1,0 +1,34 @@
+@font-face{font-family:Plex;src:url('../fonts/files/ibm-plex-sans-arabic-latin-400-normal.woff2') format('woff2');font-weight:400;font-display:swap;unicode-range:U+0000-00FF}
+@font-face{font-family:Plex;src:url('../fonts/files/ibm-plex-sans-arabic-arabic-400-normal.woff2') format('woff2');font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:Plex;src:url('../fonts/files/ibm-plex-sans-arabic-latin-700-normal.woff2') format('woff2');font-weight:700;font-display:swap;unicode-range:U+0000-00FF}
+@font-face{font-family:Plex;src:url('../fonts/files/ibm-plex-sans-arabic-arabic-700-normal.woff2') format('woff2');font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+
+body.wp-admin{--ink:#14263f;--muted:#55657a;--line:#dfe5ec;--navy:#12304f;--amber:#f5a623;background:#f3f6f9}
+body #oin,#wpbody .wrap,#wpbody .wrap :is(button,input,select,textarea,table,h1,h2,h3,.button){font-family:Plex,Arial,sans-serif!important;color:var(--ink);font-size:15px;line-height:1.65}
+#wpbody .wrap :is(h1,h2){font-size:clamp(20px,2vw,28px);font-weight:700}
+#oin .of-bar,#oin .oin-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 14px;background:#12304f;color:white;border-radius:12px 12px 0 0}
+#oin .oin-top{border-radius:0 0 12px 12px;padding-block:4px;background:#203f60}
+#oin .of-bar strong{margin-inline-end:12px}
+#oin .of-bar :is(a,button),#oin .oin-top>a{color:white;font-weight:bold;padding:8px 12px;min-height:44px;border-radius:8px}
+#oin .of-bar a span{display:none}
+#oin .of-bar :is(a:hover,[aria-current]){background:white;color:#12304f}
+#oin .of-bar button{background:#ffffff16;margin-inline-start:auto;flex:1;justify-content:start;min-width:210px}
+#oin .oin-account{margin-inline-start:auto}
+#oin #of-found{grid-column:1/-1}
+#oin #of-found a{display:block}
+#wpbody .wrap :is(.olama-reg-section,.of-card,.widefat,.olama-reg-card){border:1px solid var(--line);border-radius:12px;background:white;box-shadow:none}
+#wpbody .wrap .of-card{padding:20px;margin-block:14px}
+#wpbody .wrap :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea,.button,button:not(.notice-dismiss)){min-height:44px;border-radius:8px;max-width:100%}
+#wpbody .wrap :is(.button-primary,.olama-reg-btn--primary,.of-primary),#oin a.of-primary{background:#f5a623!important;border-color:#f5a623!important;color:#14263f!important;font-weight:700;text-shadow:none}
+#wpbody .wrap :is(th,td){padding:11px;border-color:var(--line);vertical-align:middle}
+#wpbody .wrap th{background:#f3f6f9;color:#12304f}
+.of-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}
+.of-grid>*{min-width:0}
+.of-scroll{overflow:auto}
+.of-empty,.of-filter,.of-pages,.of-message{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px;color:#55657a}
+.of-ok,.of-issue{display:inline-block;padding:4px 10px;border-radius:8px;background:#dff1e9;color:#0d5a42}
+.of-issue{background:#fdece4;color:#a33a16}
+#wpbody bdi{font-variant-numeric:tabular-nums}
+#wpbody :focus-visible,#oin :focus-visible{outline:3px solid #2677ce;outline-offset:3px;box-shadow:0 0 0 2px white}
+@media(max-width:760px){#oin .of-bar>*{flex:1 1 40%}#oin .of-bar button{min-width:100%}#wpbody .wrap{margin-inline:6px!important;max-width:100%;overflow-x:auto}}
+@media print{#oin,.of-filter,.of-pages,.no-print,#wpadminbar,#adminmenuwrap{display:none!important}.of-scroll,#wpbody .wrap{overflow:visible!important}tr,.of-card{break-inside:avoid}}
