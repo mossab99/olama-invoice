@@ -74,3 +74,42 @@ body #oin,#wpbody .wrap,#wpbody .wrap :is(button,input,select,textarea,table,h1,
 @container (max-width:760px){.of-bill-body{grid-template-columns:1fr}}
 @container (max-width:490px){.of-bill dl{grid-template-columns:repeat(2,minmax(0,1fr))}.of-bill-actions{width:100%;margin:0}}
 @media print{.of-bill-actions{display:none}}
+
+/* Receipt entry */
+#wpbody .of-payment{max-width:1180px;margin:16px auto;container-type:inline-size}
+#wpbody .of-payment h1{font-size:24px;margin:0}
+.of-payment h1 bdi{font-size:14px;color:#55657a}
+.of-payment summary{cursor:pointer;color:#215d94;padding-block:8px;width:fit-content}
+#of-collect{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start;gap:22px;margin-top:10px}
+#wpbody #of-collect .of-card{margin:0;min-width:0}
+#wpbody #of-collect h2{font-size:18px;margin:0 0 10px}
+#of-collect [hidden]{display:none!important}
+#of-collect .of-due{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:12px;border-bottom:1px solid #dfe5ec;cursor:pointer;overflow-wrap:anywhere}
+#of-collect .of-due:has(:checked:enabled){background:#eef5fb}
+#of-collect .of-due:has(:disabled){opacity:.6}
+#of-collect small{display:block;color:#55657a;font-size:13px}
+#of-collect .of-issue{padding:1px 8px}
+#of-collect .of-service{display:flex;gap:10px;align-items:center;padding:16px 12px}
+#of-collect input[type=checkbox]{margin:0;accent-color:#12304f}
+#of-collect .of-fields,.of-methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#of-collect .of-fields:not(:has(label:not([hidden]))){display:none}
+#of-collect .of-fields{margin-block:12px}
+#of-collect .of-methods{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.of-methods label{position:relative;cursor:pointer}
+.of-methods input[type=radio]{position:absolute;opacity:0}
+.of-methods span{display:grid;place-items:center;min-height:44px;border:1px solid #ccd7e3;border-radius:8px;font-weight:700}
+.of-methods input:checked+span{background:#12304f;color:white}
+.of-methods input:focus-visible+span{outline:3px solid #2677ce;outline-offset:2px}
+#of-collect .of-summary{display:grid;gap:14px}
+#wpbody #of-collect :is(.of-summary,.of-fields) label{display:grid;gap:5px;min-width:0;color:#42566b;font-weight:700}
+#wpbody #of-collect :is(.of-summary,.of-fields) :is(input,textarea,select){box-sizing:border-box;width:100%;min-width:0;max-width:none;margin:0;padding:7px 12px;border:1px solid #bac9d9;background-color:white}
+#wpbody #of-collect input[name=amount]{font-size:28px;font-weight:bold;text-align:right;border-color:#12304f}
+#of-selection{display:flex;justify-content:space-between;margin:0;font-size:15px}
+#wpbody #of-collect button{width:100%;font-size:17px;min-height:50px}
+@container (max-width:800px){#of-collect{grid-template-columns:minmax(0,1fr);gap:14px}}
+@container (max-width:520px){
+ #wpbody #of-collect .of-card{padding:12px}
+ #of-collect .of-methods{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #of-collect .of-fields{grid-template-columns:1fr}
+ #of-collect .of-due{padding:10px 4px;gap:8px}
+}
