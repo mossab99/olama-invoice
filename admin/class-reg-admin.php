@@ -325,7 +325,7 @@ class Olama_Reg_Admin {
 
         wp_localize_script('olama-invoice-nav','olamaFind',['nonce'=>wp_create_nonce('finance_find')]);
         if (get_option('olama_legacy_layout','0')!=='1')
-            wp_enqueue_style('olama-design',OLAMA_REG_URL.'assets/css/finance.css',['olama-invoice-nav'],OLAMA_REG_VERSION);
+            wp_enqueue_style('olama-design',OLAMA_REG_URL.'assets/css/finance.css',['olama-invoice-nav'],filemtime(OLAMA_REG_PATH.'assets/css/finance.css'));
         // ── Hub-only assets ───────────────────────────────────────────────────
         if ( isset( $_GET['page'] ) && $_GET['page'] === 'olama-registration' ) {
             wp_enqueue_style(

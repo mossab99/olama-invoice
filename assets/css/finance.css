@@ -56,3 +56,21 @@ body #oin,#wpbody .wrap,#wpbody .wrap :is(button,input,select,textarea,table,h1,
 #wpbody .wrap :is(.olama-reg-fin-table,.widefat) tr:hover td{background:#f3f6f9}
 #wpbody .wrap .olama-reg-fin-table td{font-size:14px}
 @media print{#wpbody .wrap :is(.olama-reg-table-wrap,.olama-reg-section,.olama-reg-box){overflow:visible}#wpbody .wrap table :is(td,th){font-size:9pt!important;padding:3px;overflow-wrap:anywhere}}
+
+/* The hub shares its available width with the service navigation. */
+.of-bills{container-type:inline-size;display:grid;gap:14px;text-align:right}
+.of-bill{background:white;border:1px solid #dfe5ec;border-radius:12px;color:#55657a;overflow-wrap:anywhere;break-inside:avoid}
+.of-bill header,.of-bill-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.of-bill header{padding:9px 14px;background:#f3f6f9;border-radius:12px 12px 0 0}
+.of-bill strong,.of-bill dd{color:#14263f;font-weight:700}
+.of-bill-actions{margin-inline-start:auto}
+#wpbody .of-bill-actions .button{display:inline-flex;justify-content:center;align-items:center;min-width:44px;margin:0}
+.of-bill-body{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:center;gap:16px;padding:14px;line-height:1.8}
+.of-bill dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center;margin:0}
+.of-bill dl div{padding:6px 2px;border-radius:8px}
+.of-bill dl div:last-child{background:#fff4dc}
+.of-bill dd,.of-bill dt{margin:0;font-variant-numeric:tabular-nums}
+.of-bill small{display:block;padding:0 14px 10px}
+@container (max-width:760px){.of-bill-body{grid-template-columns:1fr}}
+@container (max-width:490px){.of-bill dl{grid-template-columns:repeat(2,minmax(0,1fr))}.of-bill-actions{width:100%;margin:0}}
+@media print{.of-bill-actions{display:none}}

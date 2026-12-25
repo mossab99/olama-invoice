@@ -7,6 +7,10 @@
  * - $is_hub: boolean flag indicating if this is rendered inside the Customer Hub
  */
 if ( ! defined( 'ABSPATH' ) ) exit;
+if (!empty($is_hub) && get_option('olama_legacy_layout','0')!=='1') {
+    require __DIR__.'/dashboard/hub-invoices.php';
+    return;
+}
 ?>
 <div class="olama-reg-wrap" style="margin: 0 !important; max-width: none !important; padding: 0 !important; box-shadow: none !important;">
 <div class="olama-reg-table-wrap" style="width: 100% !important; overflow-x: auto !important;">
@@ -103,37 +107,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
                         </span>
                     </td>
                     <td style="text-align:center; white-space:nowrap;">
-                        <?php if (!(!empty($inv->ext_customer_id) && $inv->status === 'partial')): ?>
-                        <button class="button button-small olama-reg-view-invoice-btn"
-                                 data-id="<?php echo esc_attr( $inv->id ); ?>"
-                                 title="<?php esc_attr_e( 'عرض التفاصيل', 'olama-registration' ); ?>">
-                            <span class="dashicons dashicons-visibility"></span>
-                        </button>
-                        <?php endif; ?>
-                        
-                        <?php if ( isset( $is_hub ) && $is_hub && (float)$inv->balance > 0 && $inv->status !== 'cancelled' && $inv->status !== 'draft' ): ?>
-                            <button type="button" class="button button-small button-primary os-hub-pay-invoice-btn" 
-                                    data-id="<?php echo esc_attr($inv->id); ?>" 
-                                    title="<?php esc_attr_e('دفع الفاتورة', 'olama-registration'); ?>" 
-                                    style="background:#16a34a; border-color:#16a34a; color:#fff; margin-left: 2px;">
-                                <?php esc_html_e('دفع', 'olama-registration'); ?>
-                            </button>
-                        <?php endif; ?>
-
-                        <a href="<?php echo esc_url( add_query_arg( [ 'action' => 'print', 'id' => $inv->id ], admin_url( 'admin.php?page=olama-registration-invoices' ) ) ); ?>"
-                           target="_blank" class="button button-small"
-                           title="<?php esc_attr_e( 'طباعة الفاتورة', 'olama-registration' ); ?>">
-                            <span class="dashicons dashicons-printer"></span>
-                        </a>
-                        
-                        <?php if ( empty( $inv->agreement_id ) && (float)$inv->amount_paid == 0 && $inv->status !== 'cancelled' ): ?>
-                            <button class="button button-small olama-reg-cancel-invoice-btn"
-                                    data-id="<?php echo esc_attr( $inv->id ); ?>"
-                                    title="<?php esc_attr_e( 'إلغاء الفاتورة', 'olama-registration' ); ?>"
-                                    style="color:#c62828;">
-                                <span class="dashicons dashicons-dismiss"></span>
-                            </button>
-                        <?php endif; ?>
+                        <?php require __DIR__.'/partial-invoice-actions.php'; ?>
                     </td>
                 </tr>
             <?php endforeach; ?>
