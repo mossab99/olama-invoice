@@ -173,7 +173,7 @@ class Olama_Reg_Status_Labels {
                 'open'           => 'مفتوحة',
                 'pending_review' => 'قيد المراجعة',
                 'closed'         => 'مغلقة',
-                'rejected'       => 'مطلوب إعادة الجرد',
+                'rejected'       => 'مرفوضة',
             ],
             'general' => [
                 'draft'              => 'مسودة',

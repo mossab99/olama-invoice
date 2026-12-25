@@ -3,7 +3,7 @@
  * Plugin Name: Olama Family Billing
  * Plugin URI:  https://olama.online/olama-registration
  * Description: Family-centric billing and invoicing system for Olama School. Family and student data is provided by Olama Core.
- * Version:     2.10.0
+ * Version:     2.2.1
  * Author:      د. مصعب الحنيطي
  * Author URI:  https://olama.online
  * Text Domain: olama-registration
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // ── Constants ────────────────────────────────────────────────────────────────
-define( 'OLAMA_REG_VERSION',             '2.10.0' );
+define( 'OLAMA_REG_VERSION',             '2.2.1' );
 define( 'OLAMA_REG_MIN_SCHOOL_VERSION',  '2.3.9' );
 define( 'OLAMA_REG_MIN_CORE_VERSION',    '0.6.3' );
 define( 'OLAMA_REG_MIN_USERS_VERSION',   '0.6.1' );
@@ -89,12 +89,7 @@ function olama_reg_init() {
 
     // ── Load includes ────────────────────────────────────────────────────────
     require_once OLAMA_REG_PATH . 'includes/class-reg-fiscal-year.php';
-    if (get_option('olama_invoice_empty_install_pending')) {
-        add_action('init', static function () {
-            Olama_Reg_Fiscal_Year::install();
-            if (get_option('olama_invoice_fiscal_schema_v1')) delete_option('olama_invoice_empty_install_pending');
-        }, 2);
-    }
+    add_action('init', [Olama_Reg_Fiscal_Year::class, 'install'], 2);
     add_action('olama_core_academic_context_changed', [Olama_Reg_Fiscal_Year::class, 'switched'], 10, 2);
     require_once OLAMA_REG_PATH . 'includes/class-reg-status-labels.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-id-generator.php';
@@ -123,11 +118,9 @@ function olama_reg_init() {
     require_once OLAMA_REG_PATH . 'includes/class-reg-billing-fees.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-billing-invoice.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-payment-policy.php';
-    require_once OLAMA_REG_PATH . 'includes/class-reg-financial-settings.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-financial-account.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-cash-bank-movement.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-cash-session.php';
-    require_once OLAMA_REG_PATH . 'includes/class-reg-cash-ownership.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-payment-method-details.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-receipt-statement.php';
     require_once OLAMA_REG_PATH . 'includes/class-reg-billing-payment.php';
@@ -153,20 +146,32 @@ function olama_reg_init() {
         new Olama_Reg_Ajax();
     }
 
-    // Releases install their own additive schema. Legacy upgrades are never run on page load.
-    Olama_Reg_Activator::install_phase_one();
-    require_once OLAMA_REG_PATH . 'includes/class-reg-request.php';
-    Olama_Reg_Request::install();
-    require_once OLAMA_REG_PATH.'includes/class-reg-finance.php';
-    require_once OLAMA_REG_PATH.'includes/class-reg-custody.php';
-    Olama_Reg_Finance::install();
-    require_once OLAMA_REG_PATH.'includes/class-reg-cheque-book.php';
-    Olama_Reg_Cheque_Book::install();
-    require_once OLAMA_REG_PATH.'includes/class-reg-collection.php';
-    Olama_Reg_Collection::install();
-    require_once OLAMA_REG_PATH.'includes/class-reg-reports-desk.php';
-    add_action('admin_init',[Olama_Reg_Finance::class,'checkPost'],1);
-    add_action('init', [Olama_Reg_Cash_Session::class, 'install_hold'], 3);
+    // Schema version check — run migrations if version changed
+    $installed = get_option( 'olama_reg_version', '0' );
+    if ( version_compare( $installed, OLAMA_REG_VERSION, '<' ) ) {
+        Olama_Reg_Activator::upgrade();
+    }
+
+    // Versioned migrations check on admin_init (handles code updates dynamically)
+    add_action( 'admin_init', function() {
+        $target_version = '3.2.0'; // Cash-session physical-count reconciliation controls.
+        $installed_version = get_option( 'olama_registration_db_version', '0' );
+
+        if ( version_compare( $installed_version, $target_version, '<' ) ) {
+            if ( get_transient( 'olama_registration_db_upgrade_lock' ) ) {
+                return;
+            }
+
+            set_transient( 'olama_registration_db_upgrade_lock', 1, 5 * MINUTE_IN_SECONDS );
+
+            try {
+                Olama_Reg_Activator::upgrade();
+                update_option( 'olama_registration_db_version', $target_version );
+            } finally {
+                delete_transient( 'olama_registration_db_upgrade_lock' );
+            }
+        }
+    });
 
     // ── Load translations ────────────────────────────────────────────────────
     load_plugin_textdomain(
@@ -202,3 +207,32 @@ register_deactivation_hook( __FILE__, 'olama_reg_deactivate' );
 function olama_reg_deactivate() {
     flush_rewrite_rules();
 }
+
+// ── Temporary DB Cleanup Script ──────────────────────────────────────────────
+add_action( 'admin_init', function() {
+    if ( isset( $_GET['force_db_create'] ) ) {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_die( esc_html__( 'Unauthorized.', 'olama-registration' ), 403 );
+        }
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        require_once OLAMA_REG_PATH . 'includes/class-reg-activator.php';
+        Olama_Reg_Activator::run_migrations();
+        wp_die( '<h1>تم تحديث قاعدة البيانات</h1><p>تم إنشاء الجداول المفقودة بنجاح.</p>', 'تم' );
+    }
+
+    if ( ! isset( $_GET['olama_db_cleanup'] ) ) return;
+    
+    if ( ! current_user_can( 'manage_options' ) ) {
+        wp_die( esc_html__( 'Unauthorized.', 'olama-registration' ), 403 );
+    }
+    
+    global $wpdb;
+    
+    // Recalculate totals for all invoices to fix status issues
+    $invoices = $wpdb->get_col( "SELECT id FROM {$wpdb->prefix}olama_invoices" );
+    foreach ( $invoices as $inv_id ) {
+        Olama_Reg_Billing_Invoice::recalculate_totals( (int) $inv_id );
+    }
+
+    wp_die( '<h1>تم تحديث حالة الفواتير بنجاح!</h1><p>تم إعادة احتساب المجاميع وتحديث حالة الفواتير بناءً على السندات الموجودة.</p>', 'تم التحديث' );
+});

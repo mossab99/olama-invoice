@@ -143,7 +143,7 @@ class Olama_Reg_Ajax
             'olama_reg_agr_search_payer'               => [ 'olama_manage_registration_agreements' ],
             'olama_reg_agr_get_participants'           => [ 'olama_manage_registration_agreements' ],
             'olama_reg_agr_save_fee'                  => [ 'olama_manage_registration_agreements' ],
-            'olama_reg_agr_delete_fee'                => [ 'olama_cancel_financial_agreement' ],
+            'olama_reg_agr_delete_fee'                => [ 'olama_manage_registration_agreements', 'olama_cancel_financial_agreement' ],
             'olama_reg_agr_add_clause'                => [ 'olama_manage_registration_agreements' ],
             'olama_reg_agr_save_clause'               => [ 'olama_manage_registration_agreements' ],
             'olama_reg_agr_delete_clause'             => [ 'olama_manage_registration_agreements' ],
@@ -695,7 +695,16 @@ class Olama_Reg_Ajax
         if ( ! Olama_Reg_Payment_Policy::current_user_can_any( [ 'olama_record_payments' ] ) ) {
             wp_send_json_error(['message' => __('Unauthorized.', 'olama-registration')], 403);
         }
-        wp_send_json_error(['message'=>'استخدم شاشة قبض دفعة الموحدة.'],410);
+        $result = Olama_Reg_Billing_Payment::record($_POST);
+
+        if (is_wp_error($result)) {
+            wp_send_json_error(['message' => $result->get_error_message()]);
+        }
+
+        wp_send_json_success([
+            'message' => __('Payment recorded successfully.', 'olama-registration'),
+            'payment_id' => $result,
+        ]);
     }
 
     public function ajax_reverse_payment(): void
@@ -776,7 +785,6 @@ class Olama_Reg_Ajax
         $this->guard();
         $payment_id = (int) ($_POST['id'] ?? 0);
         $data = Olama_Reg_Billing_Payment::generate_receipt_data($payment_id);
-        if ($data && Olama_Reg_Cash_Session::blind() && $data['payment']->received_by!=get_current_user_id()) wp_send_json_error(['message'=>'غير مصرح'],403);
 
         if (empty($data)) {
             wp_send_json_error(['message' => __('Receipt data not found.', 'olama-registration')]);
@@ -851,12 +859,305 @@ class Olama_Reg_Ajax
     public function ajax_save_custom_payment(): void
     {
         $this->guard();
-        $blocked = ['linked_agreement_id','linked_fee_ids','from_agreement','agreement_id','fee_ids','agreement_fee_id','linked_fee_id','fee_id','agreement_fee_ids','contract_id','linked_contract_id'];
-        if (array_intersect_key($_POST, array_flip($blocked))) {
-            wp_send_json_error(['message'=>'استخدم فاتورة العقد لتحصيل الرسوم.'], 403);
+        global $wpdb;
+
+        $family_uid = sanitize_text_field($_POST['family_uid'] ?? '');
+        $student_uids = isset($_POST['student_uids']) && is_array($_POST['student_uids']) ? array_map('sanitize_text_field', $_POST['student_uids']) : [];
+        $service_type = sanitize_text_field($_POST['service_type'] ?? '');
+        $amount = (float) ($_POST['amount'] ?? 0);
+        $discount = (float) ($_POST['discount'] ?? 0);
+        $fee_template = absint($_POST['fee_template_id'] ?? 0);
+        $payment_meth = sanitize_text_field($_POST['payment_method'] ?? 'cash');
+        $is_external = !empty($_POST['is_external']) || !empty($_POST['is_external_customer']);
+        $ext_customer = absint($_POST['ext_customer_id'] ?? 0);
+
+        $linked_agreement_id = isset($_POST['linked_agreement_id']) ? (int) $_POST['linked_agreement_id'] : 0;
+        $linked_fee_ids = isset($_POST['linked_fee_ids']) ? array_map('intval', explode(',', $_POST['linked_fee_ids'])) : [];
+        
+        $selected_fees = [];
+        if ($linked_agreement_id && !empty($linked_fee_ids)) {
+            $fees_db = Olama_Reg_Agreement_Fees::get_by_agreement($linked_agreement_id);
+            if ($fees_db) {
+                foreach ($fees_db as $f) {
+                    if (in_array($f->id, $linked_fee_ids)) {
+                        $selected_fees[] = $f;
+                    }
+                }
+            }
         }
-        wp_send_json_error(['message'=>'استخدم شاشة قبض دفعة الموحدة.'],410);
+
+        $template_items = [];
+        if ($fee_template) {
+            $template_obj = Olama_Reg_Billing_Fees::get_template($fee_template);
+            if ($template_obj && !empty($template_obj->items)) {
+                $template_items = $template_obj->items;
+            }
+        }
+
+        $items = [];
+        $total_amount = 0;
+
+        if (!$is_external) {
+            if (!$family_uid || empty($student_uids) || !$service_type || $amount <= 0) {
+                wp_send_json_error(['message' => __('بيانات غير مكتملة. تأكد من تحديد الطلاب وتحديد قيمة الدفعة.', 'olama-registration')]);
+            }
+
+            $per_child_discount = $discount;
+            // Build line items
+            foreach ($student_uids as $s_uid) {
+                $student = Olama_Reg_Student::get_student($s_uid);
+                $s_name = $student ? trim($student->student_name) : $s_uid;
+
+                if (!empty($selected_fees)) {
+                    foreach ($selected_fees as $f) {
+                        $items[] = [
+                            'student_uid' => $student->student_uid ?? $s_uid,
+                            'description' => sprintf('%s - %s', $f->label ?: $f->fee_category, $s_name),
+                            'quantity' => 1,
+                            'unit_price' => (float)$f->amount,
+                        ];
+                    }
+                } else if (!empty($template_items)) {
+                    foreach ($template_items as $t) {
+                        $t_desc = is_object($t) ? $t->description : $t['description'];
+                        $t_amt = is_object($t) ? $t->amount : $t['amount'];
+                        $items[] = [
+                            'student_uid' => $student->student_uid ?? $s_uid,
+                            'description' => sprintf('%s - %s', $t_desc, $s_name),
+                            'quantity' => 1,
+                            'unit_price' => (float)$t_amt,
+                        ];
+                    }
+                } else {
+                    $items[] = [
+                        'student_uid' => $student->student_uid ?? $s_uid,
+                        'description' => sprintf('%s - %s', $service_type, $s_name),
+                        'quantity' => 1,
+                        'unit_price' => $amount,
+                    ];
+                }
+            }
+
+            $num_children = count($student_uids);
+            if (!empty($template_items) || !empty($selected_fees)) {
+                $total_amount = $num_children * $amount;
+            } else {
+                $total_amount = max(0, $num_children * ($amount - $discount));
+            }
+            $discount_for_invoice = $num_children * $discount;
+        } else {
+            if (!$ext_customer || !$service_type || $amount <= 0) {
+                wp_send_json_error(['message' => __('بيانات غير مكتملة. تأكد من تحديد نوع الخدمة وقيمة الدفعة.', 'olama-registration')]);
+            }
+
+            // Use CUST-uid as family_uid for external customers (not EXT-{id})
+            $customer = Olama_Reg_Customer::get($ext_customer);
+            $family_uid = $customer ? $customer->customer_uid : ('CUST-' . str_pad($ext_customer, 4, '0', STR_PAD_LEFT));
+
+            // Children come as array of child IDs (from DB checkboxes)
+            $child_ids_raw = isset($_POST['child_ids']) && is_array($_POST['child_ids'])
+                ? array_map('absint', $_POST['child_ids'])
+                : [];
+
+            // Also handle newly typed children (quick-add during payment)
+            $new_children_raw = json_decode(stripslashes($_POST['new_children'] ?? '[]'), true);
+            if (is_array($new_children_raw)) {
+                foreach ($new_children_raw as $nc) {
+                    $nc_name = sanitize_text_field($nc['name'] ?? '');
+                    if ($nc_name) {
+                        $new_child_id = Olama_Reg_Child::add($ext_customer, [
+                            'child_name' => $nc_name,
+                            'grade' => sanitize_text_field($nc['grade'] ?? ''),
+                        ]);
+                        if (!is_wp_error($new_child_id)) {
+                            $child_ids_raw[] = $new_child_id;
+                        }
+                    }
+                }
+            }
+
+            if (!empty($child_ids_raw)) {
+                foreach ($child_ids_raw as $child_id) {
+                    $child = Olama_Reg_Child::get($child_id);
+                    if (!$child)
+                        continue;
+                    if (!empty($selected_fees)) {
+                        foreach ($selected_fees as $f) {
+                            $items[] = [
+                                'description' => sprintf('%s - %s', $f->label ?: $f->fee_category, $child->child_name),
+                                'quantity' => 1,
+                                'unit_price' => (float)$f->amount,
+                                'ext_child_id' => $child->id,
+                            ];
+                        }
+                    } else if (!empty($template_items)) {
+                        foreach ($template_items as $t) {
+                            $t_desc = is_object($t) ? $t->description : $t['description'];
+                            $t_amt = is_object($t) ? $t->amount : $t['amount'];
+                            $items[] = [
+                                'description' => sprintf('%s - %s', $t_desc, $child->child_name),
+                                'quantity' => 1,
+                                'unit_price' => (float)$t_amt,
+                                'ext_child_id' => $child->id,
+                            ];
+                        }
+                    } else {
+                        $items[] = [
+                            'description' => sprintf('%s - %s', $service_type, $child->child_name),
+                            'quantity' => 1,
+                            'unit_price' => $amount,
+                            'ext_child_id' => $child->id,
+                        ];
+                    }
+                }
+                $num_children = count($child_ids_raw);
+                if (!empty($template_items) || !empty($selected_fees)) {
+                    $total_amount = $num_children * $amount;
+                } else {
+                    $total_amount = max(0, $num_children * ($amount - $discount));
+                }
+                $discount_for_invoice = $num_children * $discount;
+            } else {
+                // Payment for the customer directly (no children)
+                if (!empty($selected_fees)) {
+                    foreach ($selected_fees as $f) {
+                        $items[] = [
+                            'description' => sprintf('%s', $f->label ?: $f->fee_category),
+                            'quantity' => 1,
+                            'unit_price' => (float)$f->amount,
+                        ];
+                    }
+                } else if (!empty($template_items)) {
+                    foreach ($template_items as $t) {
+                        $t_desc = is_object($t) ? $t->description : $t['description'];
+                        $t_amt = is_object($t) ? $t->amount : $t['amount'];
+                        $items[] = [
+                            'description' => sprintf('%s', $t_desc),
+                            'quantity' => 1,
+                            'unit_price' => (float)$t_amt,
+                        ];
+                    }
+                } else {
+                    $items[] = [
+                        'description' => $service_type,
+                        'quantity' => 1,
+                        'unit_price' => $amount,
+                    ];
+                }
+                if (!empty($template_items) || !empty($selected_fees)) {
+                    $total_amount = $amount;
+                } else {
+                    $total_amount = max(0, $amount - $discount);
+                }
+                $discount_for_invoice = $discount;
+            }
+        }
+
+        $academic_year_id = Olama_Reg_Fiscal_Year::active();
+
+
+
+        // 1. Create a single Invoice containing all items
+        $invoice_data = [
+            'family_uid' => $family_uid,
+            'academic_year_id' => $academic_year_id,
+            'fee_template_id' => $fee_template ?: null,
+            'issue_date' => date('Y-m-d'),
+            'status' => 'issued',
+            'notes' => 'رسوم خدمة إضافية: ' . $service_type,
+            'items' => $items,
+            'discount' => isset($discount_for_invoice) ? $discount_for_invoice : $discount,
+            'linked_agreement_id' => $linked_agreement_id ?: null,
+        ];
+
+        if ($is_external) {
+            $invoice_data['ext_customer_id'] = $ext_customer;
+            // If there is only one child, we can set ext_child_id for clearer reporting
+            if (count($items) === 1 && !empty($items[0]['ext_child_id'])) {
+                $invoice_data['ext_child_id'] = $items[0]['ext_child_id'];
+            }
+            $invoice_data['notes'] = 'رسوم خدمة: ' . $service_type;
+        }
+
+        $invoice_id = Olama_Reg_Billing_Invoice::create($invoice_data);
+
+        if (is_wp_error($invoice_id)) {
+            wp_send_json_error(['message' => $invoice_id->get_error_message()]);
+        }
+
+        $created_invoice = Olama_Reg_Billing_Invoice::get_invoice((int) $invoice_id);
+        $payment_amount = $created_invoice ? round((float) $created_invoice->balance, 2) : 0.0;
+        if ($payment_amount <= 0) {
+            Olama_Reg_Billing_Invoice::cancel((int) $invoice_id);
+            wp_send_json_error(['message' => __('لا يمكن إصدار سند بقيمة صفرية. يرجى مراجعة قيمة الخدمة والخصم.', 'olama-registration')]);
+        }
+
+        // 2. Record a single Payment
+        $payment_id = Olama_Reg_Billing_Payment::record([
+            'family_uid' => $family_uid,
+            'invoice_id' => $invoice_id,
+            'amount' => $payment_amount,
+            'payment_date' => date('Y-m-d'),
+            'method' => $payment_meth,
+            'notes' => $is_external ? 'دفعة: ' . $service_type : 'دفعة مقبوضة عن خدمات إضافية: ' . $service_type,
+        ]);
+
+        if (is_wp_error($payment_id)) {
+            Olama_Reg_Billing_Invoice::cancel((int) $invoice_id);
+            wp_send_json_error(['message' => $payment_id->get_error_message()]);
+        }
+
+
+
+        $payment_status = (string) $wpdb->get_var($wpdb->prepare(
+            "SELECT status FROM {$wpdb->prefix}olama_payments WHERE id = %d",
+            (int) $payment_id
+        ));
+        $fee_paid_status = $payment_status === 'posted' ? 'paid' : 'invoiced';
+
+        if ($linked_agreement_id && !empty($linked_fee_ids)) {
+            $agreement = Olama_Reg_Agreement::get($linked_agreement_id);
+            if ($agreement) {
+                foreach ($linked_fee_ids as $fid) {
+                    $wpdb->update(
+                        $wpdb->prefix . 'olama_agreement_fees',
+                        ['paid_status' => $fee_paid_status, 'invoice_id' => $invoice_id],
+                        ['id' => $fid, 'agreement_id' => $linked_agreement_id]
+                    );
+                }
+
+                $all_fees = Olama_Reg_Agreement_Fees::get_by_agreement($linked_agreement_id);
+                $all_paid = true;
+                if ($all_fees) {
+                    foreach ($all_fees as $f) {
+                        // After update, we need to check the updated state or just skip the ones we just updated
+                        // The get_by_agreement will fetch new state if caching allows, but to be safe:
+                        $current_status = in_array((int) $f->id, $linked_fee_ids, true) ? $fee_paid_status : (string) $f->paid_status;
+                        if ($current_status !== 'paid') {
+                            $all_paid = false;
+                            break;
+                        }
+                    }
+                }
+
+                if ($all_paid && $agreement->status === 'draft') {
+                    $wpdb->update(
+                        $wpdb->prefix . 'olama_agreements',
+                        ['status' => 'active'],
+                        ['id' => $linked_agreement_id]
+                    );
+                }
+            }
+        }
+
+        wp_send_json_success([
+            'message' => __('تم تسجيل الفاتورة وإصدار السند بنجاح.', 'olama-registration'),
+            'invoice_id' => $invoice_id,
+            'payment_id' => $payment_id,
+        ]);
     }
+
+    // ── Settlement Receipts ───────────────────────────────────────────────────
 
     public function ajax_create_settlement(): void
     {
@@ -1736,23 +2037,9 @@ class Olama_Reg_Ajax
             wp_send_json_success(['results' => []]);
         }
 
-        $results=[];
-        if ($type!=='external') {
-            foreach ($this->hub_search_families($query) as $row) {
-                $row->type='family';
-                $results[$row->core_uid]=$row;
-            }
-            foreach (Olama_Reg_Core_Gateway::search_students($query,8) as $s) {
-                if (empty($s->family_uid) || isset($results[$s->family_uid])) continue;
-                $f=Olama_Reg_Family::get_family($s->family_uid);
-                if ($f) $results[$s->family_uid]=(object)['type'=>'family','uid'=>$f->family_uid,'name'=>($f->sponsor_full_name?:$f->father_name).' · '.$s->student_name,'phone'=>$f->primary_mobile??'','student_count'=>$f->active_student_count];
-            }
-        }
-        $results=array_values($results);
-        if ($type!=='family') foreach($this->hub_search_customers($query) as $row) {
-            $row->type='external';
-            $results[]=$row;
-        }
+        $results = ($type === 'family')
+            ? $this->hub_search_families($query)
+            : $this->hub_search_customers($query);
 
         wp_send_json_success(['results' => $results]);
     }
@@ -2077,7 +2364,6 @@ class Olama_Reg_Ajax
         }
 
         $tile_caps = [
-            'dues'=>['olama_manage_registration_invoices','olama_manage_registration_reports','olama_manage_registration_payments'],
             'profile'     => ['olama_manage_registration_families'],
             'agreements'  => ['olama_manage_registration_agreements'],
             'invoices'    => ['olama_manage_registration_invoices'],
@@ -2094,7 +2380,6 @@ class Olama_Reg_Ajax
         }
 
         $handlers = [
-            'dues'=>[$this,'hub_tile_dues'],
             'profile'     => [$this, 'hub_tile_profile'],
             'agreements'  => [$this, 'hub_tile_agreements'],
             'invoices'    => [$this, 'hub_tile_invoices'],
@@ -2118,42 +2403,6 @@ class Olama_Reg_Ajax
     }
 
     // ── Tile: Profile ─────────────────────────────────────────────────────────
-
-    private function hub_tile_dues(string $uid,string $type,int $year): array {
-        global $wpdb;
-        $year=$year?:Olama_Reg_Fiscal_Year::active();
-        $p=$wpdb->prefix.'olama_';
-        $where=$type==='family'?'i.family_uid=%s AND COALESCE(i.ext_customer_id,0)=0':"i.ext_customer_id=(SELECT id FROM {$p}customers WHERE customer_uid=%s LIMIT 1)";
-        $where=$wpdb->prepare($where." AND i.academic_year_id=%d AND i.status IN ('issued','overdue','partial','paid')",$uid,$year);
-        $today=current_time('Y-m-d');
-        $summary=$wpdb->get_row("SELECT SUM(i.balance) remaining,SUM(i.amount_paid) paid FROM {$p}invoices i WHERE $where");
-        $dues=$wpdb->get_results("SELECT i.invoice_number code,COALESCE(d.due_date,i.due_date) day,IF(d.id IS NULL,i.balance,d.amount_due-d.amount_paid) amount FROM {$p}invoices i LEFT JOIN {$p}invoice_installments d ON d.invoice_id=i.id WHERE $where AND i.balance>0 HAVING amount>0 ORDER BY day,i.id");
-        $over=0; $next=null;
-        foreach ($dues as $row) {
-            if (!$row->day) continue;
-            if ($row->day<$today) $over+=Olama_Reg_Finance::cents($row->amount);
-            elseif (!$next) $next=$row;
-        }
-        $scope=Olama_Reg_Cash_Session::blind()?' AND r.received_by='.(int)get_current_user_id():'';
-        $recent=$wpdb->get_results("SELECT r.id,r.payment_no code,r.payment_date day,r.amount FROM {$p}payments r JOIN {$p}invoices i ON i.id=r.invoice_id WHERE $where AND r.status IN ('posted','reversed') $scope ORDER BY r.payment_date DESC,r.id DESC LIMIT 500");
-        $recent=array_slice(Olama_Reg_Collection::collapse($recent?:[]),0,5);
-        foreach($recent as $r) $r->code=$r->payment_no??$r->code;
-        $pending=$wpdb->get_results("SELECT r.check_no code,r.due_date day,r.amount FROM {$p}cheque_book r JOIN {$p}invoices i ON i.id=r.invoice_id WHERE $where AND r.status IN ('received','deposited') ORDER BY day");
-        $balance=number_format((float)($summary->remaining??0),2);
-        ob_start(); ?>
-        <div class="of-band">
-        <?php foreach (['متأخر الآن'=>Olama_Reg_Finance::money($over),'الاستحقاق القادم'=>$next?$next->day.' · '.$next->amount:'—','المتبقي'=>$balance,'المدفوع'=>number_format((float)($summary->paid??0),2)] as $label=>$value)
-            echo '<span>'.esc_html($label).'<br><bdi>'.esc_html($value).'</bdi></span>'; ?>
-        </div>
-        <?php foreach (['المستحقات'=>$dues,'آخر السندات'=>$recent,'شيكات قيد التحصيل خارج المدفوع'=>$pending] as $title=>$rows) {
-            echo '<h3>'.esc_html($title).'</h3>';
-            if (!$rows) { echo '<p class="of-empty">لا توجد حركات</p>'; continue; }
-            echo '<table class="widefat"><thead><tr><th>الرقم</th><th>التاريخ</th><th>القيمة</th></tr></thead><tbody>';
-            foreach($rows as $r) echo '<tr><td>'.esc_html($r->code).'</td><td>'.esc_html($r->day??'—').'</td><td><bdi>'.number_format($r->amount,2).'</bdi></td></tr>';
-            echo '</tbody></table>';
-        }
-        return ['html'=>ob_get_clean(),'meta'=>['remaining'=>$balance,'year'=>$year]];
-    }
 
     private function hub_tile_profile(string $uid, string $type, int $year): array
     {
@@ -2404,7 +2653,8 @@ class Olama_Reg_Ajax
                   LEFT JOIN " . olama_core()->read_models()->table( 'students' ) . " s ON s.student_uid = i.student_uid
                   LEFT JOIN " . $wpdb->prefix . "olama_customer_children ec ON ec.id = i.ext_child_id
                   WHERE {$where}
-                  ORDER BY i.issue_date DESC, i.id DESC";
+                  ORDER BY i.issue_date DESC, i.id DESC
+                  LIMIT 50";
 
         $invoices = $wpdb->get_results($wpdb->prepare($query, ...$args)) ?: [];
 
@@ -2555,12 +2805,12 @@ class Olama_Reg_Ajax
                  INNER JOIN {$wpdb->prefix}olama_invoices i ON i.id = p.invoice_id
                  LEFT JOIN {$wpdb->users} u ON u.ID = p.received_by
                  WHERE {$join_where}
-                 ORDER BY p.id DESC",
+                 ORDER BY p.id DESC
+                 LIMIT 50",
                 $args
             )
         );
 
-        $rows=Olama_Reg_Collection::collapse($rows?:[]);
         if (! $rows) {
             return ['html' => $this->hub_empty_state(
                 __('لا توجد سندات قبض مسجلة', 'olama-registration'),
@@ -2794,10 +3044,26 @@ class Olama_Reg_Ajax
             ));
             $cid = $c ? (int) $c->id : 0;
 
-            $summary=$cid ? Olama_Reg_Billing_Invoice::get_customer_invoice_summary($cid,$year) : null;
-            $billed=(float)($summary->total_invoiced??0);
-            $paid=(float)($summary->total_paid??0);
-            $balance=(float)($summary->balance??0);
+            $summary_args = [$cid, $uid];
+            $year_clause = '';
+            if ($year) {
+                $year_clause = ' AND academic_year_id = %d';
+                $summary_args[] = $year;
+            }
+
+            $summary = $cid ? $wpdb->get_row($wpdb->prepare(
+                "SELECT
+                     COALESCE(SUM(total), 0) AS billed,
+                     COALESCE(SUM(amount_paid), 0) AS paid,
+                 COALESCE(SUM(balance), 0) AS balance
+                 FROM {$wpdb->prefix}olama_invoices
+                 WHERE (ext_customer_id = %d OR family_uid = %s) AND status != 'cancelled' {$year_clause}",
+                $summary_args
+            )) : null;
+
+            $billed  = $summary ? (float) $summary->billed  : 0;
+            $paid    = $summary ? (float) $summary->paid    : 0;
+            $balance = $summary ? (float) $summary->balance : 0;
         } else {
             // Family: year-scoped using summary service
             if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) ) {
@@ -3003,7 +3269,8 @@ class Olama_Reg_Ajax
                 ON f.family_uid = COALESCE(NULLIF(r.family_uid, ''), r.family_id)
                 OR f.oracle_family_id = COALESCE(NULLIF(r.oracle_family_id, ''), r.family_id)
              WHERE r.family_id = %s {$yc}
-             ORDER BY r.id DESC",
+             ORDER BY r.id DESC
+             LIMIT 50",
             $args
         ));
 
@@ -3286,6 +3553,200 @@ class Olama_Reg_Ajax
     public function ajax_reset_system(): void
     {
         $this->guard();
-        wp_send_json_error(['message'=>'إعادة التهيئة معطلة. لم يتم مسح أي بيانات.'], 403);
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => __( 'هذه العملية متاحة لمدير النظام فقط.', 'olama-registration' ) ], 403 );
+        }
+
+        // Safety keyword lock
+        $confirm = sanitize_text_field($_POST['confirm_reset'] ?? '');
+        if (strtoupper($confirm) !== 'RESET') {
+            wp_send_json_error(['message' => 'يرجى كتابة كلمة التأكيد RESET بشكل صحيح للمتابعة.']);
+        }
+
+        global $wpdb;
+        // TRUNCATE commits immediately. Reject unsafe combinations before any writes.
+        $transactions = ! empty( $_POST['reset_transactions'] );
+        $agreements = ! empty( $_POST['reset_agreements'] );
+        if ( $transactions !== $agreements ) {
+            $linked = $wpdb->get_var(
+                "SELECT EXISTS(SELECT 1 FROM {$wpdb->prefix}olama_invoices WHERE agreement_id > 0)
+                     OR EXISTS(SELECT 1 FROM {$wpdb->prefix}olama_agreement_fees WHERE invoice_id > 0)
+                     OR EXISTS(SELECT 1 FROM {$wpdb->prefix}olama_invoice_installments WHERE agreement_id > 0)"
+            );
+            if ( null === $linked || $wpdb->last_error ) {
+                wp_send_json_error( [ 'message' => __( 'تعذر التحقق من ارتباط العقود بالفواتير. لم يتم مسح أي بيانات.', 'olama-registration' ) ] );
+            }
+            if ( $linked ) {
+                wp_send_json_error( [ 'message' => __( 'توجد فواتير أو أقساط مرتبطة بالعقود. يلزم تحديد العقود والمعاملات المالية معاً. لم يتم مسح أي بيانات.', 'olama-registration' ) ] );
+            }
+        }
+        if ($transactions || $agreements || !empty($_POST['reset_customers'])) {
+            $allowed = Olama_Reg_Fiscal_Year::allow_bulk_changes();
+            if (is_wp_error($allowed)) wp_send_json_error(['message'=>$allowed->get_error_message()]);
+        }
+        $cleared = [];
+        $reset_errors = [];
+        $tables_to_verify = [];
+
+        $truncate_tables = static function ( array $tables ) use ( $wpdb, &$reset_errors, &$tables_to_verify ): void {
+            foreach ( $tables as $table_suffix ) {
+                $table = $wpdb->prefix . $table_suffix;
+                $exists = (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+                if ( $exists !== $table ) {
+                    continue;
+                }
+
+                $tables_to_verify[] = $table;
+                if ( $wpdb->query( "TRUNCATE TABLE `{$table}`" ) === false ) {
+                    $reset_errors[] = $table . ': ' . $wpdb->last_error;
+                }
+            }
+        };
+
+        // Disable foreign key checks temporarily if needed, though they are not set on these tables typically
+        $wpdb->query("SET FOREIGN_KEY_CHECKS = 0;");
+
+        // 1. Transactional & Financial Data
+        if (!empty($_POST['reset_transactions'])) {
+            $tables = [
+                'olama_payment_allocations',
+                'olama_invoice_adjustments',
+                'olama_invoice_items',
+                'olama_invoice_installments',
+                'olama_bank_transfer_details',
+                'olama_epayment_details',
+                'olama_cheques',
+                'olama_payments',
+                'olama_invoices',
+                'olama_cash_bank_movements',
+                'olama_account_transfers',
+                'olama_cash_sessions',
+                'olama_billing_audit',
+                'olama_settlement_receipts',
+                'olama_family_financial_snapshots',
+                'olama_reg_financial',
+            ];
+            $truncate_tables( $tables );
+
+            // Account definitions remain available after a reset, but their
+            // configured baseline must not carry a pre-reset balance forward.
+            $accounts_reset = $wpdb->query(
+                "UPDATE {$wpdb->prefix}olama_financial_accounts
+                 SET opening_balance = 0.00"
+            );
+            if ( $accounts_reset === false ) {
+                $reset_errors[] = $wpdb->prefix . 'olama_financial_accounts: ' . $wpdb->last_error;
+            }
+
+            /*
+             * Agreements may intentionally be retained while their invoices and
+             * receipts are reset. Remove every reference to the deleted financial
+             * documents so a fresh invoice can be generated in the next test run.
+             */
+            $agreement_fees_table = $wpdb->prefix . 'olama_agreement_fees';
+            if ( (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $agreement_fees_table ) ) ) === $agreement_fees_table ) {
+                $result = $wpdb->query(
+                    "UPDATE `{$agreement_fees_table}`
+                     SET invoice_id = NULL, paid_status = 'unpaid'"
+                );
+                if ( $result === false ) {
+                    $reset_errors[] = $agreement_fees_table . ': ' . $wpdb->last_error;
+                }
+            }
+
+            $amendments_table = $wpdb->prefix . 'olama_agreement_amendments';
+            if ( (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $amendments_table ) ) ) === $amendments_table ) {
+                $result = $wpdb->query(
+                    "UPDATE `{$amendments_table}`
+                     SET invoice_id = NULL, credit_adjustment_id = NULL, debit_adjustment_id = NULL"
+                );
+                if ( $result === false ) {
+                    $reset_errors[] = $amendments_table . ': ' . $wpdb->last_error;
+                }
+            }
+
+            $amendment_lines_table = $wpdb->prefix . 'olama_agreement_amendment_lines';
+            if ( (string) $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $amendment_lines_table ) ) ) === $amendment_lines_table ) {
+                $result = $wpdb->query( "UPDATE `{$amendment_lines_table}` SET invoice_id = NULL" );
+                if ( $result === false ) {
+                    $reset_errors[] = $amendment_lines_table . ': ' . $wpdb->last_error;
+                }
+            }
+
+            $cleared[] = 'البيانات المالية والمعاملات والسندات والقيود الاستحقاقية وأرصدة الحسابات';
+        }
+
+        // 2. Agreements Data
+        if (!empty($_POST['reset_agreements'])) {
+            $tables = [
+                'olama_agreement_amendment_lines',
+                'olama_agreement_amendments',
+                'olama_agreement_participants',
+                'olama_agreement_fees',
+                'olama_agreement_clauses',
+                'olama_agreements',
+            ];
+            $truncate_tables( $tables );
+            $cleared[] = 'بيانات العقود بنوعيها والرسوم والبنود المرتبطة بها';
+        }
+
+        // 3. Customers Data
+        if (!empty($_POST['reset_customers'])) {
+            $tables = [
+                'olama_customer_children',
+                'olama_customers',
+            ];
+            $truncate_tables( $tables );
+            $cleared[] = 'بيانات جهات الاتصال والعملاء الإضافيين وأولادهم';
+        }
+
+        // 4. Configuration Templates
+        if (!empty($_POST['reset_templates'])) {
+            $tables = [
+                'olama_fee_templates',
+                'olama_agreement_templates',
+                'olama_agreement_template_fees',
+                'olama_agreement_template_clauses',
+                'olama_agreement_clause_bank'
+            ];
+            $truncate_tables( $tables );
+            $cleared[] = 'قوالب الرسوم، قوالب العقود، وبنك الشروط';
+        }
+
+        $wpdb->query("SET FOREIGN_KEY_CHECKS = 1;");
+
+        if (empty($cleared)) {
+            wp_send_json_error(['message' => 'لم يتم اختيار أي بيانات لمسحها.']);
+        }
+
+        foreach ( array_unique( $tables_to_verify ) as $table ) {
+            $remaining = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$table}`" );
+            if ( $remaining !== 0 ) {
+                $reset_errors[] = sprintf( '%s: بقي %d سجل بعد المسح', $table, $remaining );
+            }
+        }
+
+        if ( ! empty( $_POST['reset_transactions'] ) ) {
+            $remaining_opening_balances = (float) $wpdb->get_var(
+                "SELECT COALESCE(SUM(ABS(opening_balance)), 0)
+                 FROM {$wpdb->prefix}olama_financial_accounts"
+            );
+            if ( $remaining_opening_balances > 0.0001 ) {
+                $reset_errors[] = __( 'لم تتم إعادة جميع الأرصدة الافتتاحية للحسابات إلى صفر.', 'olama-registration' );
+            }
+        }
+
+        if ( $reset_errors ) {
+            wp_send_json_error( [
+                'message' => __( 'اكتمل المسح جزئيًا، لكن تعذر تنظيف بعض البيانات. التفاصيل: ', 'olama-registration' )
+                    . implode( ' | ', array_unique( $reset_errors ) ),
+            ] );
+        }
+
+        wp_send_json_success([
+            'message' => 'تم تهيئة النظام ومسح البيانات المحددة بنجاح: <br>• ' . implode('<br>• ', $cleared),
+        ]);
     }
+
 }

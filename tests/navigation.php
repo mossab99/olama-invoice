@@ -44,22 +44,9 @@ foreach ([false,true] as $limited) {
         if (!str_contains($html,'aria-current="page"')) throw new Exception($slug);
         if ($limited && (str_contains($html,'report_tab') || str_contains($html,'registration-settings'))) throw new Exception('Restricted link');
         if ($slug==='olama-registration-reports') {
-            if (!str_contains($html,'registration-home')) throw new Exception('missing home');
-            if (!str_contains($html,'قبض دفعة') || !str_contains($html,'العقود والفواتير')) throw new Exception('modern navigation missing');
             if (substr_count($html,'year_id=7')<12 || !str_contains($html,'report_tab=journal"')) throw new Exception('Year routing');
             if (in_array('--html',$argv,true)) echo $html;
         }
     }
 }
 if (!in_array('--html',$argv,true)) echo "PASS navigation, page access and year routing\n";
-function olama_users_register_module($module){ $GLOBALS['module']=$module; }
-require_once OLAMA_REG_PATH.'includes/class-reg-access.php';
-Olama_Reg_Access::register_with_olama_users();
-$registered=[];
-array_walk_recursive($module,static function($v,$k) use (&$registered){ if ($k==='capability') $registered[]=$v; });
-foreach (['olama_manage_financial_settings','olama_correct_payment_method','olama_approve_payment_correction'] as $cap) {
-    if ($module['default_grant'] || !in_array($cap,$registered,true)) throw new Exception($cap);
-}
-echo "PASS dedicated capabilities registered without automatic role grants\n";
-
-if (!in_array('olama_close_financial_year',$registered,true)) throw new Exception('missing close year capability');

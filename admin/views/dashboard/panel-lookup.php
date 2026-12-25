@@ -62,10 +62,7 @@ if ( ! defined( 'ABSPATH' ) ) exit;
         </div>
 
         <!-- Search status / spinner -->
-        <div class="of-filter" id="of-types">
-        <button class="button" data-kind="all">الكل</button><button class="button" data-kind="family">عائلات F</button><button class="button" data-kind="external">عملاء خارجيون E</button>
-        </div>
-        <div class="os-hub-search-status"  id="os-hub-search-status" aria-live="polite" role="status">
+        <div class="os-hub-search-status" id="os-hub-search-status" aria-live="polite" role="status">
             <!-- Populated by JS: spinner, "no results", error messages -->
         </div>
 

@@ -778,7 +778,6 @@ class Olama_Reg_Agreement_Invoice {
     }
 
     public static function cancel_agreement( int $agreement_id ): bool|\WP_Error {
-        if (!current_user_can('olama_cancel_financial_agreement')) return new \WP_Error('forbidden','لا تملك صلاحية إلغاء العقد.');
         return self::transition( $agreement_id, 'cancelled' );
     }
 

@@ -14,12 +14,12 @@ function mbstring_binary_safe_encoding() {}
 function reset_mbstring_encoding() {}
 function __($s) { return $s; }
 function wp_json_encode($o) { return json_encode($o); }
-function get_current_user_id() { return $GLOBALS['actor'] ?? 1; }
+function get_current_user_id() { return 1; }
 function get_option($key, $default = false) { return $GLOBALS["options"][$key] ?? $default; }
 function sanitize_key($s) { return $s; }
 function sanitize_text_field($s) { return $s; }
 function sanitize_textarea_field($s) { return $s; }
-function current_time($fmt) { if ($fmt==='Y') return '2027'; return $fmt==='mysql'?'2027-10-01 12:00:00':'2027-10-01'; }
+function current_time($fmt) { return $fmt==='mysql'?'2027-10-01 12:00:00':'2027-10-01'; }
 function absint($id) { return abs((int)$id); }
 function wp_debug_backtrace_summary() { return 'test'; }
 function check($ok, $name) {
@@ -32,8 +32,8 @@ $wpdb->prefix = 'audit_' . bin2hex(random_bytes(5)) . '_';
 $prefix = $wpdb->prefix . 'olama_';
 
 define('DB_NAME','olama_audit_test');
-function update_option($key,$value,...$args){$GLOBALS['options'][$key]=$value;return true;}
-function current_user_can($cap){return $cap !== ($GLOBALS['denied'] ?? '') && ($GLOBALS['allowed'] ?? true);}
+function update_option($key,$value,...$args){$GLOBALS['options'][$key]=$value;}
+function current_user_can($cap){return $GLOBALS['allowed'] ?? true;}
 class Olama_Reg_Academic_Year_Context {
     static function assert_writable($id){return true;}
 }
@@ -103,7 +103,6 @@ try {
     sql("INSERT INTO @payments VALUES(1,1,1,800,'posted')");
     sql("INSERT INTO @payment_allocations VALUES(1,1,800)");
     sql("INSERT INTO @cash_bank_movements VALUES(1,1,1,'payment','in',800,'posted')");
-    sql("ALTER TABLE @payments ADD reversed_payment_id int");
     FY::install();
     FY::install();
     check(get_option('olama_invoice_fiscal_schema_v1') && $wpdb->get_var("SELECT COUNT(*) FROM {$prefix}fiscal_events")==1,'idempotent migration');
@@ -125,7 +124,7 @@ try {
     check(is_wp_error(FY::guard('invoice',1)) && FY::collectible(2,1) && !FY::collectible(1,2),'prior invoice locked but collectible');
     check(is_wp_error(FY::posting('2027-05-31')) && FY::posting('2027-07-01')===1,'period boundaries');
     sql("INSERT INTO @invoices(id,total,status,academic_year_id) VALUES(2,900,'issued',1)");
-    sql("INSERT INTO @payments(id,invoice_id,account_id,amount,status,posting_year_id) VALUES(2,1,1,200,'posted',1),(3,2,1,300,'posted',1)");
+    sql("INSERT INTO @payments VALUES(2,1,1,200,'posted',1),(3,2,1,300,'posted',1)");
     sql("INSERT INTO @payment_allocations VALUES(2,2,200),(3,3,300)");
     sql("INSERT INTO @cash_bank_movements VALUES(2,1,2,'payment','in',200,'posted',1),(3,1,3,'payment','in',300,'posted',1)");
     sql("UPDATE @invoices SET total=1001 WHERE id=1");
@@ -135,7 +134,7 @@ try {
     check(FY::summary(2)['closing']===200.0 && $now['opening']===200.0 && $now['closing']===600.0 && $now['prior_collections']===200.0,'prior debt collected once');
     check($now['accounts'][0]['opening']==850 && $now['accounts'][0]['closing']==1350,'cash carry forward');
     $wpdb->users=$prefix.'users';
-    sql("ALTER TABLE @payments ADD payment_date date, ADD payment_no varchar(20), ADD received_by int, ADD cash_session_id int, ADD method varchar(20)");
+    sql("ALTER TABLE @payments ADD payment_date date, ADD payment_no varchar(20), ADD received_by int, ADD cash_session_id int, ADD method varchar(20), ADD reversed_payment_id int");
     sql("ALTER TABLE @financial_accounts ADD account_code varchar(20), ADD type varchar(20)");
     sql("ALTER TABLE @cash_sessions ADD session_no varchar(20)");
     sql("ALTER TABLE @cash_bank_movements ADD movement_date date");
@@ -158,7 +157,7 @@ try {
     sql("ALTER TABLE @payment_allocations ADD invoice_id int");
     sql("ALTER TABLE @invoices ADD issue_date date, ADD created_at datetime, ADD created_by int");
     sql("ALTER TABLE @invoice_adjustments ADD adjustment_no varchar(30), ADD reason varchar(60), ADD created_at datetime, ADD created_by int");
-    sql("ALTER TABLE @cash_bank_movements ADD movement_no varchar(50), ADD created_at datetime, ADD created_by int");
+    sql("ALTER TABLE @cash_bank_movements ADD movement_no varchar(20), ADD created_at datetime, ADD created_by int");
     sql("ALTER TABLE @settlement_receipts ADD receipt_number varchar(20), ADD created_at datetime, ADD settlement_date date, ADD settled_by int, ADD settled_amount decimal(12,2), ADD family_id varchar(30), ADD oracle_receipt_number varchar(30)");
     sql("UPDATE @payments SET payment_no=CONCAT('REC-',id),payment_date=IF(id=2,'2027-08-01','2027-09-01')");
     sql("UPDATE @payment_allocations SET invoice_id=IF(payment_id=3,2,1)");
@@ -210,44 +209,34 @@ try {
     $change=fn()=>Olama_Reg_Payment_Correction::change(3,'cash',2,'REF1','entry correction');
     check(is_wp_error($change()),'closed session blocks correction');
     sql("UPDATE @cash_sessions SET status='open' WHERE id=2");
-    check(is_wp_error($change()),'no unilateral cash correction even for an administrator');
-    sql("INSERT INTO @financial_accounts(id,currency,type,posting_year_id) VALUES(3,'JOD','bank',1)");
-    sql("CREATE TABLE @bank_transfer_details(id int AUTO_INCREMENT PRIMARY KEY,payment_id int,bank_account_id int,transfer_reference varchar(40),transfer_date date,sender_name varchar(40),attachment_id int,status varchar(20),confirmed_by int,confirmed_at datetime,notes text)");
-    $created[]='bank_transfer_details';
-    sql("UPDATE @payments SET method='bank_transfer',account_id=3,cash_session_id=NULL WHERE id=3");
-    sql("UPDATE @cash_bank_movements SET account_id=3,cash_session_id=NULL WHERE id=3");
-    sql("UPDATE @cash_sessions SET expected_closing_balance=50 WHERE id=2");
-    $change=fn()=>Olama_Reg_Payment_Correction::change(3,'bank_transfer',2,'REF1','entry correction');
-    $denied='olama_correct_payment_method';
-    check(is_wp_error($change()),'payment management alone cannot correct methods');
-    unset($denied);
-    check(is_wp_error(Olama_Reg_Payment_Correction::change(3,'bank_transfer',2,' reversal-99','test')),'reserved correction reference');
+    $allowed=false;
+    check(is_wp_error($change()),'cashier without management permission denied');
+    $allowed=true;
     sql("INSERT INTO @epayment_details(payment_id,transaction_id) VALUES(99,'REF1')");
     $wpdb->suppress_errors(true);
     $failed=$change();
     $wpdb->suppress_errors(false);
-    check(is_wp_error($failed) && $wpdb->get_var("SELECT method FROM {$prefix}payments WHERE id=3")==='bank_transfer'
-        && $wpdb->get_var("SELECT account_id FROM {$prefix}cash_bank_movements WHERE id=3")==3
+    check(is_wp_error($failed) && $wpdb->get_var("SELECT method FROM {$prefix}payments WHERE id=3")==='cash'
+        && $wpdb->get_var("SELECT account_id FROM {$prefix}cash_bank_movements WHERE id=3")==1
         && !$wpdb->get_var("SELECT COUNT(*) FROM {$prefix}billing_audit"),'detail write failure rolls back receipt movement and audit');
     sql("DELETE FROM @epayment_details WHERE payment_id=99");
     $result=$change();
-    check($result===true,is_wp_error($result)?$result->get_error_message():'bank to online');
+    check($result===true,is_wp_error($result)?$result->get_error_message():'cash to online');
     check($wpdb->get_var("SELECT expected_closing_balance FROM {$prefix}cash_sessions WHERE id=2")==50
         && $wpdb->get_var("SELECT account_id FROM {$prefix}cash_bank_movements WHERE id=3 AND cash_session_id IS NULL")==2
         && $wpdb->get_var("SELECT SUM(amount) FROM {$prefix}payment_allocations WHERE payment_id=3")==300
         && $wpdb->get_var("SELECT transaction_id FROM {$prefix}epayment_details WHERE payment_id=3")==='REF1'
         && $wpdb->get_var("SELECT COUNT(*) FROM {$prefix}billing_audit WHERE action='payment_method_corrected'")==1,'session, account, detail, allocations, audit');
     check(is_wp_error($change()),'stale correction rejected');
-    sql("UPDATE @payments SET oracle_receipt_id='O1' WHERE id=3");
-    check(is_wp_error(Olama_Reg_Payment_Correction::change(3,'online',1,'','test')),'Oracle linked receipt locked');
-    sql("UPDATE @payments SET oracle_receipt_id=NULL WHERE id=3");
-    sql("UPDATE @cash_sessions SET session_no='CSH-2026-00001' WHERE id=2");
-    check(is_wp_error(Olama_Reg_Payment_Correction::change(3,'online',1,'','test')),'held destination blocked');
-    sql("UPDATE @cash_sessions SET session_no='CSH-2026-00002' WHERE id=2");
     check(Olama_Reg_Payment_Correction::change(3,'online',1,'','correct again')===true
         && $wpdb->get_var("SELECT expected_closing_balance FROM {$prefix}cash_sessions WHERE id=2")==350,'restore cash to original open session');
-    require __DIR__.'/phase-one-cash.php';
-    require __DIR__.'/phase-two-cash.php';
+    sql("INSERT INTO @financial_accounts(id,currency,type,posting_year_id) VALUES(3,'JOD','bank',1)");
+    sql("CREATE TABLE @bank_transfer_details(id int AUTO_INCREMENT PRIMARY KEY,payment_id int,bank_account_id int,transfer_reference varchar(40),transfer_date date,sender_name varchar(40),attachment_id int,status varchar(20),confirmed_by int,confirmed_at datetime,notes text)");
+    $created[]='bank_transfer_details';
+    check(Olama_Reg_Payment_Correction::change(3,'cash',3,'B1','bank receipt')===true
+        && $wpdb->get_var("SELECT transfer_reference FROM {$prefix}bank_transfer_details WHERE payment_id=3")==='B1','cash to bank reference');
+    sql("UPDATE @payments SET oracle_receipt_id='O1' WHERE id=3");
+    check(is_wp_error(Olama_Reg_Payment_Correction::change(3,'bank_transfer',2,'REF2','test')),'Oracle linked receipt locked');
 } finally {
     foreach ($created as $table) sql("DROP TABLE IF EXISTS @$table");
 }

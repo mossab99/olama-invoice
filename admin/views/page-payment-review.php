@@ -5,17 +5,11 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 $notice = '';
-if (isset($_POST['cheque_action'])) {
-    check_admin_referer('olama_cheque');
-    $result=Olama_Reg_Cheque_Book::transition(absint($_POST['cheque_id']),sanitize_key($_POST['cheque_action']),sanitize_text_field($_POST['event_date']),absint($_POST['bank']??0),sanitize_text_field($_POST['reason']??''));
-    $notice=is_wp_error($result)?$result->get_error_message():'تم تسجيل حركة الشيك.';
-} elseif ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
+if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
     check_admin_referer( 'olama_payment_review_settings', 'olama_payment_review_nonce' );
-    Olama_Reg_Financial_Settings::save( [
-        'olama_bank_transfer_immediate_posting' => !empty($_POST['bank_transfer_immediate']) ? '1' : '0',
-        'olama_epayment_immediate_posting' => !empty($_POST['epayment_immediate']) ? '1' : '0',
-        'olama_cheque_financial_effect' => $_POST['cheque_financial_effect'] ?? get_option('olama_cheque_financial_effect','on_receive'),
-    ] );
+    update_option( 'olama_bank_transfer_immediate_posting', ! empty( $_POST['bank_transfer_immediate'] ) ? '1' : '0' );
+    update_option( 'olama_epayment_immediate_posting', ! empty( $_POST['epayment_immediate'] ) ? '1' : '0' );
+    update_option( 'olama_cheque_financial_effect', sanitize_key( $_POST['cheque_financial_effect'] ?? 'on_receive' ) === 'on_clear' ? 'on_clear' : 'on_receive' );
     $notice = __( 'تم حفظ إعدادات مراجعة الدفعات.', 'olama-registration' );
 }
 
@@ -31,15 +25,45 @@ $money = static function ( $amount ): string {
     <div class="olama-reg-page-header">
         <h1>
             <span class="dashicons dashicons-yes-alt"></span>
-            <?php esc_html_e( 'الشيكات ومراجعة التحويلات والمدفوعات الإلكترونية', 'olama-registration' ); ?>
+            <?php esc_html_e( 'مراجعة التحويلات والمدفوعات الإلكترونية', 'olama-registration' ); ?>
         </h1>
     </div>
 
-    <?php $cheque_manage=true; include __DIR__.'/partial-cheque-book.php'; ?>
     <div id="olama-reg-notice" class="olama-reg-notice" style="display:none;"></div>
     <?php if ( $notice ) : ?>
         <div class="notice notice-success is-dismissible"><p><?php echo esc_html( $notice ); ?></p></div>
     <?php endif; ?>
+
+    <div class="olama-reg-section">
+        <h3 class="olama-reg-section-title">
+            <span class="dashicons dashicons-admin-settings"></span>
+            <?php esc_html_e( 'إعدادات المراجعة', 'olama-registration' ); ?>
+        </h3>
+        <form method="post" class="olama-reg-grid olama-reg-grid--compact">
+            <?php wp_nonce_field( 'olama_payment_review_settings', 'olama_payment_review_nonce' ); ?>
+            <label style="display:flex; gap:8px; align-items:center; font-weight:800;">
+                <input type="checkbox" name="bank_transfer_immediate" value="1" <?php checked( $bank_immediate ); ?>>
+                <?php esc_html_e( 'اعتماد التحويلات البنكية فوراً عند التسجيل', 'olama-registration' ); ?>
+            </label>
+            <label style="display:flex; gap:8px; align-items:center; font-weight:800;">
+                <input type="checkbox" name="epayment_immediate" value="1" <?php checked( $epayment_immediate ); ?>>
+                <?php esc_html_e( 'اعتماد الدفعات الإلكترونية فوراً عند التسجيل', 'olama-registration' ); ?>
+            </label>
+            <div class="olama-reg-field">
+                <label><?php esc_html_e( 'الأثر المالي للشيكات', 'olama-registration' ); ?></label>
+                <select name="cheque_financial_effect">
+                    <option value="on_receive" <?php selected( $cheque_effect, 'on_receive' ); ?>><?php esc_html_e( 'عند الاستلام', 'olama-registration' ); ?></option>
+                    <option value="on_clear" <?php selected( $cheque_effect, 'on_clear' ); ?>><?php esc_html_e( 'عند التحصيل', 'olama-registration' ); ?></option>
+                </select>
+            </div>
+            <div style="display:flex; align-items:flex-end;">
+                <button type="submit" class="olama-reg-btn olama-reg-btn--secondary">
+                    <span class="dashicons dashicons-saved"></span>
+                    <?php esc_html_e( 'حفظ الإعدادات', 'olama-registration' ); ?>
+                </button>
+            </div>
+        </form>
+    </div>
 
     <div class="olama-reg-section">
         <h3 class="olama-reg-section-title">

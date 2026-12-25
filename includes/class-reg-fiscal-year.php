@@ -212,20 +212,21 @@ final class Olama_Reg_Fiscal_Year {
             $scope = ' AND (i.ext_customer_id=%d OR i.family_uid=%s)';
             $params = [$year,$year,$customer,$family];
         }
-        $invoiceShare=$student===''?'i.total':Olama_Reg_Finance::share($student);
-        $paidShare=$student===''?'p.amount':Olama_Reg_Finance::share($student,true);
-        $adjusted=$student===''||$student==='__unassigned__'?'COALESCE(adj.net,0)':'0';
+        if ($student !== '') {
+            $scope .= ' AND i.student_uid=%s';
+            $params[] = $student;
+        }
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT i.id,i.invoice_number,i.family_uid,i.oracle_family_id,i.payer_name_snapshot,i.academic_year_id,
                 y.year_name, y.start_date < target.start_date AS prior_year,
-                $invoiceShare + $adjusted AS billed, COALESCE(pay.past,0) AS past,
+                i.total + COALESCE(adj.net,0) AS billed, COALESCE(pay.past,0) AS past,
                 COALESCE(pay.collected,0) AS collected
              FROM {$p}invoices i JOIN {$p}academic_years y ON y.id=i.academic_year_id
              JOIN {$p}academic_years target ON target.id=%d
              LEFT JOIN (SELECT invoice_id,SUM(IF(type='credit',-amount,amount)) net
                 FROM {$p}invoice_adjustments WHERE status='issued' GROUP BY invoice_id) adj ON adj.invoice_id=i.id
-             LEFT JOIN (SELECT p.invoice_id,SUM(IF(py.start_date<t.start_date,$paidShare,0)) past,
-                    SUM(IF(p.posting_year_id=t.id,$paidShare,0)) collected
+             LEFT JOIN (SELECT p.invoice_id,SUM(IF(py.start_date<t.start_date,p.amount,0)) past,
+                    SUM(IF(p.posting_year_id=t.id,p.amount,0)) collected
                 FROM {$p}payments p JOIN {$p}academic_years py ON py.id=p.posting_year_id
                 JOIN {$p}academic_years t ON t.id=%d
                 WHERE COALESCE(p.status,'') IN ('','posted','reversed') GROUP BY p.invoice_id) pay ON pay.invoice_id=i.id
@@ -274,7 +275,7 @@ final class Olama_Reg_Fiscal_Year {
         if (!$validate) return $totals;
         $totals['accounts'] = self::accounts($year);
         $checks = [
-            'جلسات الصندوق المفتوحة أو بانتظار المراجعة أو إعادة الجرد'=>"SELECT COUNT(*) FROM {$p}cash_sessions WHERE posting_year_id=$year AND status IN ('open','pending_review','rejected')",
+            'جلسات الصندوق المفتوحة أو بانتظار المراجعة'=>"SELECT COUNT(*) FROM {$p}cash_sessions WHERE posting_year_id=$year AND status IN ('open','pending_review')",
             'سندات غير مرحّلة'=>"SELECT COUNT(*) FROM {$p}payments WHERE posting_year_id=$year AND status IN ('draft','pending_review')",
             'إيصالات تسوية معلقة'=>"SELECT COUNT(*) FROM {$p}settlement_receipts WHERE posting_year_id=$year AND status='pending_settlement'",
             'تعديلات عقود لم تُحسم'=>"SELECT COUNT(*) FROM {$p}agreement_amendments m JOIN {$p}agreements a ON a.id=m.agreement_id WHERE a.academic_year_id=$year AND m.status IN ('draft','pending_approval','approved')",
@@ -285,10 +286,7 @@ final class Olama_Reg_Fiscal_Year {
                    FROM {$p}cash_bank_movements WHERE posting_year_id=$year AND source_type='payment' AND status='posted'
                    GROUP BY source_id,account_id) m ON m.source_id=p.id AND m.account_id=p.account_id
                 WHERE p.posting_year_id=$year AND COALESCE(p.status,'') IN ('','posted','reversed')
-                AND (i.id IS NULL OR i.status='draft' OR (i.status='cancelled' AND NOT EXISTS (
-                    SELECT 1 FROM {$p}payments opposite WHERE opposite.invoice_id=p.invoice_id AND opposite.account_id=p.account_id
-                      AND opposite.amount=-p.amount AND ((p.status='reversed' AND opposite.status='posted' AND opposite.reversed_payment_id=p.id)
-                      OR (opposite.status='reversed' AND p.status='posted' AND p.reversed_payment_id=opposite.id)))) OR m.n IS NULL OR m.n!=1 OR m.amount!=p.amount OR al.amount IS NULL OR al.amount!=p.amount)",
+                AND (i.id IS NULL OR i.status IN ('cancelled','draft') OR m.n IS NULL OR m.n!=1 OR m.amount!=p.amount OR al.amount IS NULL OR al.amount!=p.amount)",
         ];
         foreach ($checks as $label=>$sql) {
             $count = $wpdb->get_var($sql);

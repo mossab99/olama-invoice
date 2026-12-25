@@ -15,7 +15,6 @@ function reset_mbstring_encoding() {}
 function __($s) { return $s; }
 function wp_json_encode($o) { return json_encode($o); }
 function get_current_user_id() { return 1; }
-function current_user_can($cap) { return $cap !== ($GLOBALS['denied'] ?? ''); }
 function get_option($key, $default = false) { return $default; }
 function sanitize_key($s) { return $s; }
 function sanitize_text_field($s) { return $s; }
@@ -97,23 +96,6 @@ sql("INSERT INTO @agreement_fees(id,invoice_id,agreement_id,net_amount,status) V
 sql("INSERT INTO @invoice_installments(invoice_id,agreement_id,installment_no,amount_due,amount_paid,status,due_date) VALUES(2,7,1,100,0,'unpaid','2027-05-01')");
 sql("INSERT INTO @agreement_amendments(id,invoice_id,agreement_id,amendment_type,status,old_total,new_total,difference_amount,reason,admin_notes,effective_date) VALUES(1,2,7,'decrease_amount','approved',100,80,-20,'test','','2027-01-01'),(2,2,7,'decrease_amount','approved',100,80,-20,'test','','2027-01-01')");
 sql("INSERT INTO @agreement_amendment_lines(amendment_id,related_fee_id,line_type) VALUES(1,1,'cancel_fee')");
-foreach (['olama_approve_agreement_amendment','olama_post_agreement_amendment','olama_create_agreement_amendment','olama_cancel_financial_agreement'] as $denied) {
-    $before = $wpdb->num_queries;
-    if ($denied !== 'olama_cancel_financial_agreement') {
-        check(is_wp_error(Olama_Reg_Agreement_Amendment::add_fee_and_post(1, [], 'test')), "add denied without $denied");
-    }
-    check(is_wp_error(Olama_Reg_Agreement_Amendment::cancel_fee_and_post(1, [])) && $before === $wpdb->num_queries, "cancel denied before writes without $denied");
-}
-require_once dirname(__DIR__).'/includes/class-reg-agreement-fees.php';
-$denied='olama_cancel_financial_agreement';
-$before=$wpdb->num_queries;
-check(is_wp_error(Olama_Reg_Agreement_Fees::cancel_fee_item(7,1,[])) && $before===$wpdb->num_queries,'direct cancellation blocked before queries');
-require_once dirname(__DIR__).'/includes/class-reg-financial-account.php';
-check(is_wp_error(Olama_Reg_Agreement_Invoice::cancel_agreement(7)) && $before===$wpdb->num_queries,'direct agreement cancellation protected');
-$denied='olama_manage_financial_accounts';
-check(is_wp_error(Olama_Reg_Financial_Account::set_active(1,false)) && $before===$wpdb->num_queries,'account toggle protected');
-check(is_wp_error(Olama_Reg_Financial_Account::save([])) && $before===$wpdb->num_queries,'account save protected');
-unset($denied);
 $r = Olama_Reg_Agreement_Amendment::post(1);
 if (is_wp_error($r)) throw new Exception($r->get_error_message());
 check(value("SELECT total_amount FROM @agreements") == 80 && value("SELECT SUM(net_amount) FROM @agreement_fees WHERE status='active'") == 80, 'fee deducted once');
@@ -143,11 +125,6 @@ sql("UPDATE @agreements SET total_amount=0 WHERE id=7");
 check(Olama_Reg_Agreement_Invoice::redistribute_unpaid_balance(7, '2027-01-01') === true
     && value("SELECT COUNT(*) FROM @invoice_installments WHERE invoice_id=2 AND amount_due=0") == 1, 'reversed allocation keeps installment history');
 check(is_wp_error(Olama_Reg_Agreement_Amendment::cancel(1, 'test')), 'posted amendment is immutable');
-sql("INSERT INTO @invoices(id,total,subtotal,balance,status) VALUES(90,100,100,100,'issued')");
-sql("INSERT INTO @invoice_items(invoice_id,line_total) VALUES(90,100)");
-sql("INSERT INTO @invoice_installments(invoice_id,installment_no,amount_due,amount_paid,status,due_date) VALUES(90,1,50,0,'pending','2027-01-01'),(90,2,50,0,'pending','2027-02-01')");
-$edit=Olama_Reg_Billing_Invoice::update(90,['discount'=>15]);
-check($edit===true && value("SELECT SUM(amount_due) FROM @invoice_installments WHERE invoice_id=90")==85,'unpaid edit keeps installment totals');
 // MySQL cannot self-join a temporary table. Use a unique test-only copy for this report.
 $source = $prefix . 'payments';
 $wpdb->prefix .= 'report_';

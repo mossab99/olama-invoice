@@ -10,7 +10,6 @@
 if ( ! defined( 'ABSPATH' ) ) exit;
 
 $tiles = [
-    'dues'=>['icon'=>'dashicons-calendar','color'=>'#12304f','label'=>'المستحقات والدفعات','desc'=>'آخر الحركات','always'=>true],
     'profile'     => [
         'icon'  => 'dashicons-admin-users',
         'color' => '#2271b1',
@@ -195,6 +194,14 @@ $tiles = [
                 <span class="dashicons dashicons-clipboard" aria-hidden="true"></span>
                 <?php _e( 'تسوية', 'olama-registration' ); ?>
             </a>
+            <a href="#"
+               id="os-hub-qaction-custom-payment"
+               class="button button-small os-hub-qaction"
+               title="<?php esc_attr_e( 'دفعة مخصصة', 'olama-registration' ); ?>"
+               aria-label="<?php esc_attr_e( 'إصدار دفعة مخصصة', 'olama-registration' ); ?>">
+                <span class="dashicons dashicons-plus-alt" aria-hidden="true"></span>
+                <?php _e( 'دفعة مخصصة', 'olama-registration' ); ?>
+            </a>
         </div>
 
         <!-- Phase 4: Academic Year Selector -->
@@ -234,7 +241,7 @@ $tiles = [
     <div class="os-hub-tile-grid" id="os-hub-tile-grid" role="list">
 
         <?php
-        $tile_num = 0;
+        $tile_num = 1;
         foreach ( $tiles as $tile_id => $tile ) :
             $panel_id = 'os-hub-tile-panel-' . $tile_id;
         ?>

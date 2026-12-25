@@ -4,6 +4,52 @@
 
     const R = olamaReg; // config injected by wp_localize_script
 
+    function cashAmount(value) {
+        const amount = parseFloat(value);
+        return Number.isFinite(amount) ? amount : 0;
+    }
+
+    function syncCashOpeningReconciliation($form) {
+        const reference = cashAmount($form.find('[name="account_id"] option:selected').data('reference-balance'));
+        const rawActual = $form.find('[name="opening_balance"]').val();
+        const hasActual = rawActual !== '';
+        const difference = cashAmount(rawActual) - reference;
+        const hasDifference = hasActual && Math.abs(difference) >= 0.01;
+        const $variance = $form.find('.os-cash-opening-variance');
+        const $acknowledgement = $variance.find('[name="opening_variance_acknowledged"]');
+
+        $form.find('.os-cash-reference-balance').text(reference.toFixed(2));
+        $form.find('.os-cash-opening-variance-value').text(difference.toFixed(2));
+        $variance.prop('hidden', !hasDifference);
+        $acknowledgement.prop('required', hasDifference);
+        if (!hasDifference) {
+            $acknowledgement.prop('checked', false);
+        }
+        $form.find('[name="notes"]').prop('required', hasDifference);
+    }
+
+    $(document).on('input change', '.os-cash-session-open-form [name="account_id"], .os-cash-session-open-form [name="opening_balance"]', function () {
+        syncCashOpeningReconciliation($(this).closest('form'));
+    });
+
+    $(document).on('input', '.os-cash-session-close-form [name="actual_closing_balance"]', function () {
+        const $form = $(this).closest('form');
+        const rawActual = $(this).val();
+        const difference = cashAmount(rawActual) - cashAmount($form.data('expected'));
+        const hasDifference = rawActual !== '' && Math.abs(difference) >= 0.01;
+
+        $form.find('.os-cash-closing-variance')
+            .prop('hidden', rawActual === '')
+            .find('strong')
+            .text(difference.toFixed(2));
+        $form.find('[name="notes"]').prop('required', hasDifference);
+    });
+
+    $(function () {
+        $('.os-cash-session-open-form').each(function () {
+            syncCashOpeningReconciliation($(this));
+        });
+    });
 
     // ── Utilities ────────────────────────────────────────────────────────────
 
@@ -943,8 +989,7 @@
         ajax('olama_reg_create_invoice', formData, $btn)
             .done(res => {
                 if (res.success) {
-                    delete this.dataset.request;
-                    showNotice(res.data?.message || R.strings.saved);
+                    showNotice(R.strings.saved);
                     if ($('#os-hub-data').length) {
                         $('#olama-reg-invoice-modal').fadeOut(200);
                         $(document).trigger('osHub:invoiceSaved', [res.data]);
@@ -1332,6 +1377,299 @@
         }).fail(() => showNotice(R.strings.error, true));
     });
 
+    // ── Billing - Payments & Receipts ────────────────────────────────────────
+
+    const paymentModalHtml = `
+    <div id="olama-reg-payment-modal" class="olama-reg-modal" style="display:none; position:fixed; z-index:99999; left:0; top:0; width:100%; height:100%; overflow:auto; background-color:rgba(26,26,46,0.4); backdrop-filter:blur(4px);">
+        <div class="olama-reg-wrap" style="margin:0 auto !important; padding:40px 10px !important; max-width:600px !important; width:100% !important;">
+            <div class="olama-reg-modal-dialog" style="margin:0 !important; max-width:none !important;">
+                <div class="olama-reg-modal-header">
+                    <h2 class="olama-reg-modal-title">
+                        <span class="dashicons dashicons-money-alt"></span>
+                        تسجيل دفعة جديدة
+                    </h2>
+                    <button type="button" class="olama-reg-pay-modal-close olama-reg-modal-close" style="border:none;background:none;color:#fff;font-size:24px;cursor:pointer;">&times;</button>
+                </div>
+                
+                <form id="olama-reg-payment-form" style="margin:0;">
+                    <div class="olama-reg-modal-body">
+                        <input type="hidden" name="invoice_id" id="pay_invoice_id">
+                        <input type="hidden" name="family_uid" id="pay_family_uid">
+                        
+                        <div class="olama-reg-section" id="pay_family_search_wrap" style="display:none;">
+                            <h3 class="olama-reg-section-title">البحث والربط (دفعة عامة)</h3>
+                            <div class="olama-reg-grid">
+                                <div class="olama-reg-field">
+                                    <label for="pay_search_family">بحث عن العائلة:</label>
+                                    <select id="pay_search_family" style="width:100%;"></select>
+                                </div>
+                                <div class="olama-reg-field" id="pay_invoice_select_wrap" style="display:none;">
+                                    <label for="pay_select_invoice">الفاتورة المستهدفة:</label>
+                                    <select id="pay_select_invoice" style="width:100%;">
+                                        <option value="">-- اختر الفاتورة --</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="olama-reg-section" id="pay_invoice_display_wrap">
+                            <h3 class="olama-reg-section-title">معلومات الفاتورة المستهدفة</h3>
+                            <div class="olama-reg-grid">
+                                <div class="olama-reg-field" style="display:flex; flex-direction:column;">
+                                    <label>رقم الفاتورة:</label>
+                                    <span id="pay_invoice_no_lbl" style="font-weight:800; color:#1a1a2e; font-size:16px; margin-top:4px;"></span>
+                                </div>
+                                <div class="olama-reg-field" style="display:flex; flex-direction:column;">
+                                    <label>المتبقي غير المدفوع:</label>
+                                    <span id="pay_invoice_bal_lbl" style="font-weight:800; color:#E8920A; font-size:16px; margin-top:4px;">0.00 د.أ</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="olama-reg-section">
+                            <h3 class="olama-reg-section-title">تفاصيل الدفعة المالية</h3>
+                            <div class="olama-reg-grid">
+                                <div class="olama-reg-field olama-reg-field--required">
+                                    <label for="pay_amount">أدخل قيمة الدفعة المقبوضة (د.أ)</label>
+                                    <input type="number" step="0.01" min="0.01" value="0.00" placeholder="0.00" id="pay_amount" name="amount" required>
+                                </div>
+                                <div class="olama-reg-field olama-reg-field--required">
+                                    <label for="pay_method">طريقة الدفع</label>
+                                    <select id="pay_method" name="method" required>
+                                        <option value="cash">نقدي (كاش)</option>
+                                        <option value="bank_transfer">تحويل بنكي</option>
+                                        <option value="cheque">شيك بنكي</option>
+                                        <option value="online">دفع إلكتروني</option>
+                                    </select>
+                                </div>
+                                <div class="olama-reg-field" id="pay_reference_wrap">
+                                    <label for="pay_reference">رقم المرجع / الشيك</label>
+                                    <input type="text" id="pay_reference" name="reference" placeholder="رقم المعاملة أو رقم الشيك...">
+                                </div>
+                                <div class="olama-reg-field olama-reg-field--required">
+                                    <label for="pay_date">تاريخ القبض</label>
+                                    <input type="text" id="pay_date" name="payment_date" class="olama-reg-datepicker" required>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="olama-reg-section">
+                            <h3 class="olama-reg-section-title">ملاحظات إضافية</h3>
+                            <div style="padding:14px;">
+                                <textarea id="pay_notes" name="notes" rows="3" style="width:100%; border:1.5px solid #E0C090; border-radius:6px; padding:8px; font-family:inherit;"></textarea>
+                            </div>
+                        </div>
+
+                    </div>
+                    
+                    <div class="olama-reg-form-actions">
+                        <button type="submit" class="olama-reg-btn olama-reg-btn--primary" id="olama-reg-save-payment-btn">حفظ وتسجيل السند</button>
+                        <button type="button" class="button button-large olama-reg-pay-modal-close">إلغاء</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>`;
+
+    $(document).on('click', '.olama-reg-pay-invoice-trigger', function () {
+        const id = $(this).data('id');
+        const no = $(this).data('no');
+        const bal = parseFloat($(this).data('bal')) || 0;
+        const family = $(this).data('family');
+
+        $('#pay_family_search_wrap, #pay_invoice_select_wrap').hide();
+        $('#pay_invoice_display_wrap').show();
+
+        $('#pay_invoice_id').val(id);
+        $('#pay_family_uid').val(family);
+        $('#pay_invoice_no_lbl').text(no);
+        $('#pay_invoice_bal_lbl').text(bal.toFixed(2) + ' د.أ');
+        $('#pay_amount').val('0.00').attr({
+            min: '0.01',
+            max: bal.toFixed(2)
+        });
+
+        const today = new Date().toISOString().split('T')[0];
+        $('#pay_date').val(today);
+
+        $('#olama-reg-invoice-drawer').fadeOut(100);
+        $('#olama-reg-payment-modal').fadeIn(200);
+        initDatepickers($('#olama-reg-payment-modal'));
+    });
+
+    $(document).on('click', '#olama-reg-open-general-payment-btn', function () {
+        $('#pay_family_search_wrap, #pay_invoice_select_wrap').show();
+        $('#pay_invoice_display_wrap').hide();
+
+        $('#pay_invoice_id').val('');
+        $('#pay_family_uid').val('');
+        $('#pay_invoice_bal_lbl').text('0.00 د.أ');
+        $('#pay_amount').val('0.00').attr('min', '0.01').removeAttr('max');
+
+        if (typeof $.fn.select2 !== 'undefined' && !$('#pay_search_family').hasClass('select2-hidden-accessible')) {
+            $('#pay_search_family').select2({
+                dir: 'rtl', width: '100%',
+                dropdownParent: $('#olama-reg-payment-modal'),
+                ajax: {
+                    url: R.ajaxurl, type: 'POST', dataType: 'json', delay: 250,
+                    data: function (params) { return { action: 'olama_reg_search', nonce: R.nonce, q: params.term }; },
+                    processResults: function (data) {
+                        return {
+                            results: (data.success && data.data.families) ? data.data.families.map(f => {
+                                const name1 = f.father_first_name || '';
+                                const name2 = f.father_family_name || '';
+                                const fullName = (name1 + ' ' + name2).trim() || 'بدون اسم';
+                                return { id: f.family_uid, text: `${fullName} (${f.family_uid})` };
+                            }) : []
+                        };
+                    }
+                },
+                placeholder: 'ابحث عن العائلة للوصول إلى فواتيرها...',
+                minimumInputLength: 2
+            });
+        }
+
+        const today = new Date().toISOString().split('T')[0];
+        $('#pay_date').val(today);
+
+        $('#olama-reg-payment-modal').fadeIn(200);
+        initDatepickers($('#olama-reg-payment-modal'));
+    });
+
+    $(document).on('change', '#pay_search_family', function () {
+        const familyUid = $(this).val();
+        $('#pay_family_uid').val(familyUid);
+        const $invSelect = $('#pay_select_invoice');
+        $invSelect.empty().append('<option value="">جاري تحميل الفواتير...</option>');
+        $('#pay_invoice_id').val('');
+        $('#pay_invoice_bal_lbl').text('0.00 د.أ');
+        $('#pay_amount').val('0.00').attr('min', '0.01').removeAttr('max');
+
+        if (!familyUid) {
+            $invSelect.empty().append('<option value="">-- اختر الفاتورة --</option>');
+            return;
+        }
+        ajax('olama_reg_get_family_billing', { family_uid: familyUid, academic_year_id: 0 })
+            .done(res => {
+                $invSelect.empty().append('<option value="">-- اختر الفاتورة --</option>');
+                if (res.success && res.data.invoices) {
+                    res.data.invoices.forEach(inv => {
+                        if (parseFloat(inv.balance) > 0 && inv.status !== 'cancelled' && inv.status !== 'draft') {
+                            $invSelect.append(`<option value="${inv.id}" data-bal="${inv.balance}">${inv.invoice_number} (المتبقي: ${parseFloat(inv.balance).toFixed(2)})</option>`);
+                        }
+                    });
+                }
+            });
+    });
+
+    $(document).on('change', '#pay_select_invoice', function () {
+        const id = $(this).val();
+        $('#pay_invoice_id').val(id);
+        const bal = parseFloat($(this).find(':selected').data('bal')) || 0;
+        $('#pay_invoice_bal_lbl').text(bal.toFixed(2) + ' د.أ');
+        const $amount = $('#pay_amount').val('0.00').attr('min', '0.01');
+        if (id && bal > 0) {
+            $amount.attr('max', bal.toFixed(2));
+        } else {
+            $amount.removeAttr('max');
+        }
+    });
+
+    $(document).on('click', '.olama-reg-pay-modal-close', function () {
+        $('#olama-reg-payment-modal').fadeOut(200);
+    });
+
+    function syncPaymentReferenceField() {
+        const isCheque = $('#pay_method').val() === 'cheque';
+        const $wrap = $('#pay_reference_wrap');
+        const $input = $('#pay_reference');
+
+        $wrap.toggle(isCheque);
+        $wrap.toggleClass('olama-reg-field--required', isCheque);
+        $input.prop('required', isCheque);
+
+        if (isCheque) {
+            $wrap.find('label').text('رقم الشيك');
+            $input.attr('placeholder', 'أدخل رقم الشيك...');
+        } else {
+            $input.val('');
+        }
+    }
+
+    $(document).on('change', '#pay_method', syncPaymentReferenceField);
+
+    function normalizePaymentDateInput() {
+        const $input = $('#pay_date');
+        const raw = $.trim($input.val());
+        const match = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+        if (!match) {
+            return false;
+        }
+
+        const year = parseInt(match[1], 10);
+        const month = parseInt(match[2], 10);
+        const day = parseInt(match[3], 10);
+        const date = new Date(Date.UTC(year, month - 1, day));
+        if (
+            date.getUTCFullYear() !== year
+            || date.getUTCMonth() !== month - 1
+            || date.getUTCDate() !== day
+        ) {
+            return false;
+        }
+
+        $input.val(
+            String(year).padStart(4, '0')
+            + '-' + String(month).padStart(2, '0')
+            + '-' + String(day).padStart(2, '0')
+        );
+        return true;
+    }
+
+    $(document).on('submit', '#olama-reg-payment-form', function (e) {
+        e.preventDefault();
+        const $btn = $('#olama-reg-save-payment-btn');
+        if (!normalizePaymentDateInput()) {
+            showNotice('تاريخ القبض غير صالح. استخدم الصيغة سنة-شهر-يوم.', true);
+            $('#pay_date').trigger('focus');
+            return;
+        }
+
+        const method = $('#pay_method').val();
+        const reference = $.trim($('#pay_reference').val());
+        if (method === 'cheque' && !reference) {
+            showNotice('رقم الشيك مطلوب عند اختيار الدفع بالشيك.', true);
+            $('#pay_reference').trigger('focus');
+            return;
+        }
+
+        const selectedInvoiceId = $('#pay_invoice_id').val() || $('#pay_select_invoice').val();
+        $('#pay_invoice_id').val(selectedInvoiceId || '');
+
+        const formData = {};
+        $(this).find('[name]').each(function () {
+            formData[this.name] = $(this).val();
+        });
+
+        ajax('olama_reg_record_payment', formData, $btn)
+            .done(res => {
+                if (res.success) {
+                    showNotice(R.strings.saved);
+                    if ($('#os-hub-data').length) {
+                        $('#olama-reg-payment-modal').fadeOut(200);
+                        $(document).trigger('osHub:paymentSaved', [res.data]);
+                    } else {
+                        setTimeout(() => {
+                            window.location.reload();
+                        }, 1000);
+                    }
+                } else {
+                    showNotice(res.data?.message || R.strings.error, true);
+                }
+            })
+            .fail(() => showNotice(R.strings.error, true));
+    });
+
     // ── Billing - Family Account Tab Overlay ─────────────────────────────────
 
     function renderFamilyBilling(data, familyUid, yearId) {
@@ -1570,6 +1908,10 @@
     // ── Page Init ─────────────────────────────────────────────────────────────
 
     $(document).ready(function () {
+        if ($('#olama-reg-payment-modal').length === 0) {
+            $('body').append(paymentModalHtml);
+        }
+        syncPaymentReferenceField();
 
         initDatepickers($('.olama-reg-wrap'));
         initSelect2($('.olama-reg-wrap'));
@@ -2515,6 +2857,69 @@
                 })
                 .always(() => { $btn.prop('disabled', false); $loading.hide(); });
         });
+        if (window.OS_LINKED_AGREEMENT) {
+            const agr = window.OS_LINKED_AGREEMENT;
+            // 1. Set customer type
+            if (agr.payer_type === 'external' || agr.payer_type === 'customer') {
+                $('#cp_type_external').prop('checked', true).trigger('change');
+                if (agr.payer_id && agr.payer_name) {
+                    const newOption = new Option(agr.payer_name, agr.payer_id, true, true);
+                    $('#cp_ext_customer_search').append(newOption).trigger('change');
+                }
+            } else {
+                $('#cp_type_internal').prop('checked', true).trigger('change');
+                if (agr.payer_id && agr.payer_name) {
+                    const newOption = new Option(agr.payer_name, agr.payer_id, true, true);
+                    $('#cp_family_search').append(newOption).trigger('change');
+                }
+            }
+
+            // 2. Set Service Type
+            if (agr.activity_type) {
+                let serviceMap = {
+                    'kindergarten': 'رياض الأطفال',
+                    'summer_club': 'النادي الصيفي',
+                    'karate': 'كاراتيه'
+                };
+                let serviceName = serviceMap[agr.activity_type] || agr.activity_type;
+                let $srvOpt = $('#cp_service_type option').filter(function () { return $(this).text() === serviceName || $(this).val() === serviceName; });
+                if ($srvOpt.length) {
+                    $('#cp_service_type').val($srvOpt.val());
+                } else {
+                    $('#cp_service_type').append(new Option(serviceName, serviceName, true, true));
+                }
+            }
+
+            // 3. Set amounts and check children after AJAX
+            $(document).ajaxStop(function () {
+                if (!window._os_linked_agr_processed) {
+                    let childCount = 0;
+                    if (agr.participants && agr.participants.length) {
+                        $('.cp-student-check, .cp-ext-student-check').each(function () {
+                            let val = $(this).val();
+                            if (agr.participants.includes(parseInt(val)) || agr.participants.includes(val)) {
+                                $(this).prop('checked', true);
+                                childCount++;
+                            } else {
+                                $(this).prop('checked', false).prop('disabled', true);
+                            }
+                        });
+                    }
+
+                    if (childCount === 0) childCount = 1;
+
+                    let perChild = childCount > 0 ? (parseFloat(agr.amount) / childCount) : parseFloat(agr.amount);
+                    let perChildDiscount = childCount > 0 ? (parseFloat(agr.discount) / childCount) : parseFloat(agr.discount);
+
+                    $('#cp_amount').val(perChild.toFixed(2));
+                    $('#cp_discount').val(perChildDiscount.toFixed(2));
+                    $('select[name="payment_method"]').val('cash');
+
+                    cpCalcTotal();
+                    window._os_linked_agr_processed = true;
+                }
+            });
+        }
 
     }
 
@@ -3665,6 +4070,113 @@
                     showNotice(res.data?.message || R.strings.error, true);
                 }
             });
+    });
+
+    // ── Agreements: Invoice Modal ────────────────────────────────────────────
+
+    $(document).on('click', '#os-agr-open-invoice-modal', function () {
+        const $btn = $(this);
+        // Priority order for finding the agreement ID:
+        // 1. Standalone page: #os-agreement-app[data-id]
+        // 2. Hub modal — jQuery data cache (set by os-hub.js edit handler)
+        // 3. Hub modal — HTML attribute fallback (avoids jQuery cache staleness)
+        // 4. Hub modal — hidden form input
+        // 5. Button own data-agr-id
+        const agrId = parseInt($('#os-agreement-app').data('id'))
+                   || parseInt($('#os-agr-fees-table').data('agr-id'))
+                   || parseInt($('#os-agr-fees-table').attr('data-agr-id'))
+                   || parseInt($('#os-form-agreement-header input[name="id"]').val())
+                   || parseInt($btn.attr('data-agr-id'))
+                   || 0;
+        const status = $('select[name="status"]').val() || $(this).data('status');
+
+        if (!agrId) {
+            alert('الرجاء حفظ العقد أولاً.');
+            return;
+        }
+
+        $btn.prop('disabled', true);
+
+        $.post(R.ajaxurl, {
+            action: 'olama_reg_agr_get_unpaid_fees',
+            nonce: R.nonce,
+            agreement_id: agrId
+        }).done(function (res) {
+            $btn.prop('disabled', false);
+            if (res.success) {
+                const fees = res.data.fees;
+                if (!fees || fees.length === 0) {
+                    alert('لا يمكن معالجة الرسوم: لا يوجد بنود رسوم غير مدفوعة في هذا العقد.');
+                    return;
+                }
+
+                if (status === 'draft') {
+                    if (!confirm('العقد لا يزال مسودة، هل تريد المتابعة؟')) {
+                        return;
+                    }
+                }
+
+                const $tbody = $('#os-agr-invoice-form tbody');
+                $tbody.empty();
+
+                fees.forEach(fee => {
+                    const label = fee.label || fee.fee_category;
+                    const amount = parseFloat(fee.net_amount).toFixed(3);
+
+                    const tr = `
+                        <tr>
+                            <td><input type="checkbox" name="fee_ids[]" value="${fee.id}" class="os-agr-inv-check" checked></td>
+                            <td>${label}</td>
+                            <td>${amount}</td>
+                        </tr>
+                    `;
+                    $tbody.append(tr);
+                });
+
+                // Inject the agreement ID into the hidden field so the submit handler has it
+                $('#os-agr-invoice-form input[name="agreement_id"]').val(agrId);
+
+                $('#os-agr-invoice-modal').fadeIn(200);
+                $('#os-agr-invoice-form button[type="submit"]').prop('disabled', false);
+            } else {
+                alert(res.data?.message || 'حدث خطأ.');
+            }
+        }).fail(function () {
+            $btn.prop('disabled', false);
+            alert('حدث خطأ في الاتصال.');
+        });
+    });
+
+    $(document).on('click', '#os-agr-close-invoice-modal', function () {
+        $('#os-agr-invoice-modal').fadeOut(200);
+    });
+
+    $(document).on('change', '#os-agr-inv-check-all', function () {
+        $('.os-agr-inv-check').prop('checked', this.checked);
+    });
+
+    $(document).on('submit', '#os-agr-invoice-form', function (e) {
+        e.preventDefault();
+        const formDataArray = $(this).serializeArray();
+
+        let agreementId = '';
+        let feeIds = [];
+
+        formDataArray.forEach(item => {
+            if (item.name === 'agreement_id') agreementId = item.value;
+            if (item.name === 'fee_ids[]') feeIds.push(item.value);
+        });
+
+        if (!feeIds.length) {
+            alert('يرجى تحديد الرسوم التي ترغب بمعالجتها.');
+            return;
+        }
+
+        const url = R.ajaxurl.replace('admin-ajax.php', 'admin.php') +
+            '?page=olama-registration-custom-payments&from_agreement=' + agreementId +
+            '&fee_ids=' + feeIds.join(',');
+
+        window.location.href = url;
     });
 
 })(jQuery);

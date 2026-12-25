@@ -296,30 +296,7 @@ class Olama_Reg_Agreement_Policy {
         return true;
     }
 
-    public static function fully_reversed(int $invoice): bool {
-        global $wpdb;
-        $p=$wpdb->prefix.'olama_';
-        $rows=$wpdb->get_results($wpdb->prepare("SELECT r.id,r.status,r.amount,r.account_id,r.reversed_payment_id,
-            (SELECT SUM(a.amount) FROM {$p}payment_allocations a WHERE a.payment_id=r.id AND a.invoice_id=r.invoice_id) allocated,
-            (SELECT SUM(IF(m.direction='in',m.amount,-m.amount)) FROM {$p}cash_bank_movements m WHERE m.source_type='payment'
-              AND m.source_id=r.id AND m.account_id=r.account_id AND m.status='posted') moved
-            FROM {$p}payments r WHERE r.invoice_id=%d AND r.status NOT IN ('cancelled','failed','void')",$invoice));
-        if (!$rows || $wpdb->last_error) return false;
-        $originals=$reversals=[];
-        foreach ($rows as $r) {
-            if ($r->amount==0 || $r->allocated!=$r->amount || $r->moved!=$r->amount) return false;
-            if ($r->amount>0 && $r->status==='reversed' && !$r->reversed_payment_id) $originals[$r->id]=[$r->account_id,(int)round($r->amount*100)];
-            elseif ($r->amount<0 && $r->status==='posted' && $r->reversed_payment_id && !isset($reversals[$r->reversed_payment_id])) {
-                $reversals[$r->reversed_payment_id]=[$r->account_id,(int)round(-$r->amount*100)];
-            } else return false;
-        }
-        return $originals && $originals==$reversals;
-    }
-
     public static function can_cancel_agreement( int $agreement_id ): true|\WP_Error {
-        $inv=self::get_linked_invoice($agreement_id);
-        if ($inv && (int)$inv->agreement_id===$agreement_id && self::fully_reversed((int)$inv->id)
-            && !self::has_paid_installments($agreement_id) && !self::has_active_adjustments($agreement_id)) return true;
         if (
             self::has_paid_installments( $agreement_id )
             || self::has_payments( $agreement_id )

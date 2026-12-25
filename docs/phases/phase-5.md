@@ -1,6 +1,0 @@
-
-# Blind closing
-Cash session service, sessions view, accounts, reports, receipts and legacy JS restrict cashier information. Count details stay in audit, reviewer explains differences. CLI numeric count compatibility remains. Receipt data now contains minimal account/session fields. Fresh numbering skips the reserved historical hold. Payment correction service and payments view use audit requests and independent approvals, limited to linked open sessions. No transfer policy changes. Both operators need separate grants and access to receipts. Test with a manager without a drawer.
-Seven package scenarios passed including stale movement, replay, shortage, admin cashier and receipt fields. Browser and external plugin exposures untested. Install after phase 4 and verify count, recount, approval and cash reports using separate accounts. Resolve pending requests before rollback. Previous ZIP restores old visibility, restrict access before reverting.
-
-Gate passed with 188 regression checks plus two ZIP activation and role integration checks. PHP and JavaScript syntax passed. Ledger comparison showed no unintended changes. Upgrade simulation uses synthetic tables. No deployed site testing.

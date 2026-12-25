@@ -54,11 +54,8 @@ class Olama_Reg_Billing_Payment {
      * @return int|WP_Error
      */
     public static function record( array $data ): int|\WP_Error {
-        $valid = Olama_Reg_Payment_Policy::validate_references( $data );
-        if ( is_wp_error( $valid ) ) return $valid;
         global $wpdb;
 
-        if (!Olama_Reg_Finance::precision($data)) return new WP_Error('precision','دقة المبلغ غير صالحة.');
         $invoice_id = absint( $data['invoice_id'] ?? 0 );
         if ( ! $invoice_id ) {
             return new \WP_Error( 'missing_invoice', __( 'Invoice ID is required.', 'olama-registration' ) );
@@ -78,11 +75,6 @@ class Olama_Reg_Billing_Payment {
         }
 
         $family_uid = (string) ( $invoice->family_uid ?? '' );
-        if ((!empty($data['family_uid']) && !in_array((string)$data['family_uid'],[$family_uid,(string)($invoice->oracle_family_id??'')],true) && empty($invoice->ext_customer_id))
-            || (!empty($data['agreement_id']) && (int)$data['agreement_id']!==(int)$invoice->agreement_id)
-            || (!empty($data['ext_customer_id']) && (int)$data['ext_customer_id']!==(int)$invoice->ext_customer_id)) {
-            return new WP_Error('payer_mismatch','بيانات الدافع لا تتطابق مع الفاتورة.');
-        }
 
         $payment_date = self::normalize_payment_date( (string) ( $data['payment_date'] ?? '' ) );
         if ( is_wp_error( $payment_date ) ) {
@@ -99,18 +91,13 @@ class Olama_Reg_Billing_Payment {
         $method = sanitize_text_field( $data['method'] ?? 'cash' );
         if ( ! in_array( $method, $valid_methods, true ) ) $method = 'cash';
 
-        if ($method==='cheque' && !Olama_Reg_Cheque_Book::settling()) return new WP_Error('cheque','استخدم سجل الشيكات.');
-        $reference = sanitize_text_field( $data['reference'] ?? $data['transfer_reference'] ?? $data['transaction_id'] ?? $data['check_no'] ?? $data['cheque_no'] ?? '' );
+        $reference = sanitize_text_field( $data['reference'] ?? $data['check_no'] ?? $data['cheque_no'] ?? '' );
         if ( $method === 'cheque' && $reference === '' ) {
             return new \WP_Error( 'missing_cheque_number', __( 'رقم الشيك مطلوب عند اختيار الدفع بالشيك.', 'olama-registration' ) );
         }
 
         $account_id = absint( $data['account_id'] ?? 0 ) ?: Olama_Reg_Cash_Bank_Movement::get_default_account_id_for_method( $method );
 
-        if ($method==='cash') {
-            $account_id=Olama_Reg_Custody::account(get_current_user_id());
-            if (!$account_id) return new WP_Error('cash_owner','اطلب تخصيص حساب صندوق من مدير المالية.');
-        }
         $policy = Olama_Reg_Payment_Policy::can_create_payment( $invoice, $method, $account_id ?: null );
         if ( is_wp_error( $policy ) ) {
             return $policy;
@@ -120,6 +107,8 @@ class Olama_Reg_Billing_Payment {
         if ( $method === 'bank_transfer' && get_option( 'olama_bank_transfer_immediate_posting', '1' ) !== '1' ) {
             $default_status = 'pending_review';
         } elseif ( $method === 'online' && get_option( 'olama_epayment_immediate_posting', '1' ) !== '1' ) {
+            $default_status = 'pending_review';
+        } elseif ( $method === 'cheque' && get_option( 'olama_cheque_financial_effect', 'on_receive' ) === 'on_clear' ) {
             $default_status = 'pending_review';
         }
 
@@ -170,19 +159,10 @@ class Olama_Reg_Billing_Payment {
         ];
 
         // ── Transaction: insert payment + update totals ────────────────────────
-        $nested=Olama_Reg_Finance::nested();
-        if ( false === $wpdb->query( $nested?'SAVEPOINT payment_part':'START TRANSACTION' ) ) {
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
             return new \WP_Error( 'db_error', $wpdb->last_error );
         }
 
-        $check=Olama_Reg_Finance::reference($method,$account_id,$reference,true);
-        if (is_wp_error($check)) {
-            $wpdb->query('ROLLBACK');
-            return $check;
-        }
-        if (in_array($method,['bank_transfer','online'],true)) {
-            $data[$method==='online'?'transaction_id':'transfer_reference']=$reference;
-        }
         // Serialize posted receipts for the same invoice. Otherwise two
         // cashiers can pass the earlier balance check at the same time.
         $locked_invoice = $wpdb->get_row( $wpdb->prepare(
@@ -235,7 +215,7 @@ class Olama_Reg_Billing_Payment {
         }
 
         if ( $status === 'posted' ) {
-            if ( ! self::allocate_to_installments( $payment_id, $data['selected_dues']??null )
+            if ( ! self::allocate_to_installments( $payment_id )
                 || ! Olama_Reg_Billing_Invoice::recalculate_totals( $invoice_id ) ) {
                 self::release_number_lock();
                 $wpdb->query( 'ROLLBACK' );
@@ -255,20 +235,16 @@ class Olama_Reg_Billing_Payment {
             }
         }
 
-        self::log_audit( 'payment', $payment_id, 'payment_created', null,
-            self::get_payment_row( $payment_id ) );
-        if ($wpdb->last_error) {
-            self::release_number_lock();
-            $wpdb->query('ROLLBACK');
-            return new WP_Error('audit','تعذر تسجيل تدقيق السند.');
-        }
-        $committed = $wpdb->query( $nested?'RELEASE SAVEPOINT payment_part':'COMMIT' );
+        $committed = $wpdb->query( 'COMMIT' );
         self::release_number_lock();
         if ( false === $committed ) {
             $wpdb->query( 'ROLLBACK' );
             return new \WP_Error( 'commit_failed', __( 'تعذر تأكيد حفظ السند. تحقق من سجل السندات قبل إعادة المحاولة.', 'olama-registration' ) );
         }
 
+        // Audit
+        self::log_audit( 'payment', $payment_id, 'payment_created', null,
+            self::get_payment_row( $payment_id ) );
 
         if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) && ! empty( $family_uid ) ) {
             Olama_Reg_Family_Financial_Summary::invalidate_snapshot( $family_uid, 0 );
@@ -281,11 +257,6 @@ class Olama_Reg_Billing_Payment {
      * Reverse a payment by inserting a negative counterpart and recalculating installments.
      */
     public static function reverse( int $id, string $notes = '' ): int|\WP_Error {
-        if (class_exists('Olama_Reg_Collection') && !Olama_Reg_Collection::reversing()) {
-            $parts=Olama_Reg_Collection::parts($id);
-            if (!$parts) return new WP_Error('parts','تعذر التحقق من السند.');
-            if (count($parts)>1) return Olama_Reg_Collection::reverse($id,$notes);
-        }
         $period = Olama_Reg_Fiscal_Year::posting( current_time( 'Y-m-d' ) );
         if ( is_wp_error( $period ) ) return $period;
 
@@ -296,10 +267,6 @@ class Olama_Reg_Billing_Payment {
             return new \WP_Error( 'not_found', __( 'Payment not found.', 'olama-registration' ) );
         }
 
-        if ($payment->method==='cheque' && !Olama_Reg_Cheque_Book::settling()) {
-            $tracked=$wpdb->get_var($wpdb->prepare("SELECT id FROM {$wpdb->prefix}olama_cheque_book WHERE payment_id=%d",$id));
-            if ($tracked || $wpdb->last_error) return new WP_Error('cheque','استخدم إرجاع الشيك بعد التحصيل.');
-        }
         $policy = self::can_reverse_payment( $payment );
         if ( is_wp_error( $policy ) ) {
             return $policy;
@@ -358,8 +325,7 @@ class Olama_Reg_Billing_Payment {
             'notes'          => sanitize_textarea_field( $notes ) ?: __( 'عكس سند قبض رقم', 'olama-registration' ) . ' #' . $id,
         ];
 
-        $nested=Olama_Reg_Finance::nested();
-        if ( false === $wpdb->query( $nested?'SAVEPOINT payment_part':'START TRANSACTION' ) ) {
+        if ( false === $wpdb->query( 'START TRANSACTION' ) ) {
             return new \WP_Error( 'db_error', $wpdb->last_error );
         }
         $locked_invoice = $wpdb->get_var( $wpdb->prepare(
@@ -443,20 +409,14 @@ class Olama_Reg_Billing_Payment {
             return $movement;
         }
 
-        self::log_audit( 'payment', $id, 'payment_reversed', $payment, self::get_payment_row( $id ) );
-        if ($wpdb->last_error) {
-            self::release_number_lock();
-            $wpdb->query('ROLLBACK');
-            return new WP_Error('audit','تعذر تسجيل تدقيق السند.');
-        }
-        $committed = $wpdb->query( $nested?'RELEASE SAVEPOINT payment_part':'COMMIT' );
+        $committed = $wpdb->query( 'COMMIT' );
         self::release_number_lock();
         if ( false === $committed ) {
             $wpdb->query( 'ROLLBACK' );
             return new \WP_Error( 'commit_failed', __( 'تعذر تأكيد حفظ السند. تحقق من سجل السندات قبل إعادة المحاولة.', 'olama-registration' ) );
         }
 
-
+        self::log_audit( 'payment', $id, 'payment_reversed', $payment, self::get_payment_row( $id ) );
 
         if ( class_exists( 'Olama_Reg_Family_Financial_Summary' ) && $payment && ! empty( $payment->family_uid ) ) {
             Olama_Reg_Family_Financial_Summary::invalidate_snapshot( $payment->family_uid, 0 );
@@ -507,7 +467,7 @@ class Olama_Reg_Billing_Payment {
      * Allocate a payment to the oldest unpaid installments first.
      * Carries over remainder to subsequent installments.
      */
-    public static function allocate_to_installments( int $payment_id, ?array $plan=null ): bool {
+    public static function allocate_to_installments( int $payment_id ): bool {
         global $wpdb;
 
         $payment = self::get_payment_row( $payment_id );
@@ -518,20 +478,17 @@ class Olama_Reg_Billing_Payment {
 
         $details = self::resolve_allocation_details( (int) $payment->invoice_id );
 
-        if ($plan===null && class_exists('Olama_Reg_Collection')) $plan=Olama_Reg_Collection::selection('payment',$payment_id);
-        if ($plan!==null && (!$plan || array_sum($plan)!==Olama_Reg_Finance::cents($remaining))) return false;
         // Get unpaid/partial installments ordered oldest first
         $installments = $wpdb->get_results( $wpdb->prepare(
             "SELECT * FROM " . self::t( 'olama_invoice_installments' ) . "
              WHERE invoice_id = %d
                AND status IN ('pending','unpaid','partial','partially_paid','overdue')
-             ORDER BY installment_no ASC FOR UPDATE",
+             ORDER BY installment_no ASC",
             (int) $payment->invoice_id
         ) );
 
         if ( $wpdb->last_error ) return false;
         if ( empty( $installments ) ) {
-            if ($plan!==null && !isset($plan[0])) return false;
             if ( false === $wpdb->insert( self::t( 'olama_payment_allocations' ), [
                 'payment_id'      => $payment_id,
                 'invoice_id'      => (int) $payment->invoice_id,
@@ -552,9 +509,7 @@ class Olama_Reg_Billing_Payment {
             $outstanding = (float) $inst->amount_due - (float) $inst->amount_paid;
             if ( $outstanding <= 0 ) continue;
 
-            if ($plan!==null && !isset($plan[$inst->id])) continue;
-            $apply = $plan===null?min($remaining,$outstanding):$plan[$inst->id]/100;
-            if ($apply<=0 || round($outstanding,2)<$apply) return false;
+            $apply = min( $remaining, $outstanding );
             $new_paid = round( (float) $inst->amount_paid + $apply, 2 );
             $remaining = round( $remaining - $apply, 2 );
 
@@ -621,7 +576,7 @@ class Olama_Reg_Billing_Payment {
         $installments = $wpdb->get_results( $wpdb->prepare(
             "SELECT * FROM " . self::t( 'olama_invoice_installments' ) . "
              WHERE invoice_id = %d
-             ORDER BY installment_no ASC FOR UPDATE",
+             ORDER BY installment_no ASC",
             $invoice_id
         ) );
 
@@ -816,7 +771,7 @@ class Olama_Reg_Billing_Payment {
         $account = null;
         if ( ! empty( $payment->account_id ) ) {
             $account = $wpdb->get_row( $wpdb->prepare(
-                "SELECT id,account_name,account_code,type,currency FROM " . self::t( 'olama_financial_accounts' ) . " WHERE id = %d",
+                "SELECT * FROM " . self::t( 'olama_financial_accounts' ) . " WHERE id = %d",
                 (int) $payment->account_id
             ) );
         }
@@ -824,7 +779,7 @@ class Olama_Reg_Billing_Payment {
         $cash_session = null;
         if ( ! empty( $payment->cash_session_id ) ) {
             $cash_session = $wpdb->get_row( $wpdb->prepare(
-                "SELECT id,session_no,session_date FROM " . self::t( 'olama_cash_sessions' ) . " WHERE id = %d",
+                "SELECT * FROM " . self::t( 'olama_cash_sessions' ) . " WHERE id = %d",
                 (int) $payment->cash_session_id
             ) );
         }

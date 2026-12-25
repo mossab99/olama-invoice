@@ -109,7 +109,7 @@
             $(document).on('keydown', function (e) {
                 // Only fire if no input/textarea is focused and we're on type panel
                 if ($(e.target).is('input, textarea, select, [contenteditable]')) return;
-                if (!['type','lookup'].includes(state.currentPanel)) return;
+                if (state.currentPanel !== 'type') return;
 
                 if (e.key === 'f' || e.key === 'F') {
                     e.preventDefault();
@@ -130,14 +130,12 @@
 
             // Update type badge in lookup panel
             TypeBadge.update(type);
-            if(type==='all') $('#os-hub-current-type-badge').text('الكل');
-            $('#of-types button').each(function(){this.setAttribute('aria-pressed',this.dataset.kind===type);});
 
             // Show the relevant creation shortcut for the selected contact type.
             if (type === 'family') {
                 $('#family_btn_add_new').css('display', 'flex');
                 $('#cust_btn_add_new').hide();
-            } else if (type === 'external' || type==='all') {
+            } else if (type === 'external') {
                 $('#family_btn_add_new').hide();
                 $('#cust_btn_add_new').css('display', 'flex');
             } else {
@@ -196,7 +194,7 @@
                 name:      customer.name,
                 type:      customer.type,
                 phone:     customer.phone || '',
-                remaining: customer.remaining, timestamp: Date.now(),
+                timestamp: Date.now(),
             });
             try {
                 localStorage.setItem(RECENT_KEY, JSON.stringify(filtered.slice(0, 10)));
@@ -217,7 +215,7 @@
             var $section = $('#os-hub-recent-section');
 
             // Filter by current type
-            var filtered = recent.filter(function (r) { return filterType==='all'||r.type === filterType; });
+            var filtered = recent.filter(function (r) { return r.type === filterType; });
 
             if (!filtered.length) {
                 $section.hide();
@@ -240,7 +238,6 @@
                     )
                 );
 
-                if(r.remaining) $item.append($('<bdi>').text(r.remaining));
                 $list.append($item);
             });
         },
@@ -487,7 +484,7 @@
             $list.empty();
 
             results.forEach(function (r) {
-                var isFamily   = (r.type === 'family');
+                var isFamily   = (state.currentType === 'family');
                 var countLabel = isFamily
                     ? (r.student_count + ' ' + I18N.students)
                     : (r.child_count   + ' ' + I18N.children);
@@ -499,7 +496,7 @@
                     .data('customer', {
                         uid:         r.uid,
                         name:        r.name,
-                        type:        r.type,
+                        type:        state.currentType,
                         phone:       r.phone || '',
                         is_active:   (r.is_active !== undefined) ? parseInt(r.is_active, 10) : 1,
                         internal_id: r.internal_id || '',
@@ -518,7 +515,6 @@
                     $('<span class="os-hub-result-item__uid os-hub-ltr">').text(r.uid)
                 );
 
-                if(r.remaining) $item.append($('<bdi>').text(r.remaining));
                 $list.append($item);
             });
         },
@@ -641,10 +637,6 @@
                     }
 
                     $content.html(response.data.html);
-                    if(tileId==='dues' && response.data.meta){
-                        state.currentCustomer.remaining='آخر رصيد '+response.data.meta.remaining+' · '+($('#os-hub-year-select option:selected').text()||response.data.meta.year);
-                        RecentLookups.save(state.currentCustomer);
-                    }
                     if (tileId === 'history') {
                         window.OlamaAudit.mount($content.find('.oa-audit')[0], response.data.meta);
                     }
@@ -850,7 +842,6 @@
 
             // Load badge counts via AJAX
             CountsLoader.load(customer.uid, customer.type);
-            $('#os-hub-tile-btn-dues').trigger('click');
 
             // Phase 4: show quick actions + year selector
             QuickActions.show(customer);
@@ -980,7 +971,7 @@
                 if (state.currentType === 'family') {
                     $('#family_btn_add_new').css('display', 'flex');
                     $('#cust_btn_add_new').hide();
-                } else if (state.currentType === 'external' || state.currentType==='all') {
+                } else if (state.currentType === 'external') {
                     $('#family_btn_add_new').hide();
                     $('#cust_btn_add_new').css('display', 'flex');
                 } else {
@@ -1135,7 +1126,6 @@
                 TileManager.collapseAll();
                 if (state.currentCustomer) {
                     CountsLoader.load(state.currentCustomer.uid, state.currentCustomer.type);
-                    $('#os-hub-tile-btn-dues').trigger('click');
                 }
             });
         },
@@ -1265,7 +1255,7 @@
     // ── TileShortcuts: keyboard 1–8 to open tile panels ──────────────────
     var TileShortcuts = {
 
-        tileIds: ['dues','profile','agreements','invoices','payments','children','financial','statement','history','settlements'],
+        tileIds: ['profile','agreements','invoices','payments','children','financial','statement','history','settlements'],
 
         init: function () {
             var self = this;
@@ -1274,8 +1264,7 @@
                 if ($(e.target).is('input, textarea, select, [contenteditable]')) return;
                 if (state.currentPanel !== 'hub') return;
 
-                if(e.ctrlKey||e.altKey||e.metaKey||document.querySelector('dialog[open]')) return;
-                var idx = parseInt(e.key, 10);
+                var idx = parseInt(e.key, 10) - 1;
                 if (isNaN(idx) || idx < 0 || idx >= self.tileIds.length) return;
 
                 e.preventDefault();
@@ -1613,11 +1602,11 @@
         });
 
         $(document).on('osHub:invoiceSaved', function () {
-            refreshDashboardTiles(['dues','invoices', 'financial', 'statement', 'history']);
+            refreshDashboardTiles(['invoices', 'financial', 'statement', 'history']);
         });
 
         $(document).on('osHub:paymentSaved', function () {
-            refreshDashboardTiles(['dues','payments', 'invoices', 'financial', 'statement', 'history']);
+            refreshDashboardTiles(['payments', 'invoices', 'financial', 'statement', 'history']);
         });
 
         // Intercept Invoice Quick Action click to open modal inline on customer hub page
@@ -1677,6 +1666,132 @@
             if (!customer || !agreementId) return;
 
             OriginalFormModal.open('agreement', 'تعديل العقد', { id: agreementId });
+        });
+
+        // Intercept Payment Quick Action click to open modal inline on customer hub page
+        $(document).on('click', '#os-hub-qaction-payment', function (e) {
+            e.preventDefault();
+            var customer = state.currentCustomer;
+            if (!customer) return;
+
+            var $searchFamily = $('#pay_search_family');
+            if ($searchFamily.length) {
+                // Pre-populate Select2 with the active customer/family details
+                $searchFamily.empty().append(new Option(customer.name + ' (' + customer.uid + ')', customer.uid, true, true));
+                $searchFamily.prop('disabled', true);
+
+                // Set family UID in hidden input
+                $('#pay_family_uid').val(customer.uid);
+
+                // Show family search wrapper (which contains both family select and invoice select)
+                $('#pay_family_search_wrap').show();
+                $('#pay_invoice_select_wrap').show();
+                $('#pay_invoice_display_wrap').hide();
+
+                // Set date to today
+                var today = new Date().toISOString().split('T')[0];
+                $('#pay_date').val(today);
+
+                // Load family invoices directly via AJAX (trigger('change') won't fire on disabled element)
+                var $invSelect = $('#pay_select_invoice');
+                $invSelect.empty().append('<option value="">جاري تحميل الفواتير...</option>');
+                $('#pay_invoice_id').val('');
+                $('#pay_invoice_bal_lbl').text('0.00 د.أ');
+                $('#pay_amount').val('0.00').attr('min', '0.01').removeAttr('max');
+
+                $.post(AJAX_URL, {
+                    action:           'olama_reg_get_family_billing',
+                    nonce:            REG_NONCE,
+                    family_uid:       customer.uid,
+                    academic_year_id: state.currentYearId || 0
+                }, function (res) {
+                    $invSelect.empty().append('<option value="">-- اختر الفاتورة --</option>');
+                    if (res.success && res.data.invoices) {
+                        res.data.invoices.forEach(function (inv) {
+                            if (parseFloat(inv.balance) > 0 && inv.status !== 'cancelled' && inv.status !== 'draft') {
+                                $invSelect.append('<option value="' + inv.id + '" data-bal="' + inv.balance + '">' + inv.invoice_number + ' (المتبقي: ' + parseFloat(inv.balance).toFixed(2) + ')</option>');
+                            }
+                        });
+                    }
+                });
+
+                // Open the modal
+                $('#olama-reg-payment-modal').fadeIn(200);
+
+                // Initialize datepicker
+                if (typeof $.fn.datepicker !== 'undefined') {
+                    $('#olama-reg-payment-modal').find('.olama-reg-datepicker, .os-datepicker').each(function () {
+                        if (!$(this).hasClass('hasDatepicker')) {
+                            $(this).datepicker({ dateFormat: 'yy-mm-dd', changeYear: true, changeMonth: true, yearRange: '1970:2050' });
+                        }
+                    });
+                }
+            }
+        });
+
+        // Intercept click on the "دفع" button inside the invoice table
+        $(document).on('click', '.os-hub-pay-invoice-btn', function (e) {
+            e.preventDefault();
+            var invoiceId = $(this).data('id');
+            var customer = state.currentCustomer;
+            if (!customer) return;
+
+            var $searchFamily = $('#pay_search_family');
+            if ($searchFamily.length) {
+                // Pre-populate Select2 with the active customer/family details
+                $searchFamily.empty().append(new Option(customer.name + ' (' + customer.uid + ')', customer.uid, true, true));
+                $searchFamily.prop('disabled', true);
+
+                // Set family UID in hidden input
+                $('#pay_family_uid').val(customer.uid);
+
+                // Show family search wrapper (contains family select and invoice select)
+                $('#pay_family_search_wrap').show();
+                $('#pay_invoice_select_wrap').show();
+                $('#pay_invoice_display_wrap').hide();
+
+                // Set date to today
+                var today = new Date().toISOString().split('T')[0];
+                $('#pay_date').val(today);
+
+                // Initialize invoice select with loading message
+                var $invSelect = $('#pay_select_invoice');
+                $invSelect.empty().append('<option value="">جاري تحميل الفواتير...</option>');
+                $('#pay_invoice_id').val('');
+                $('#pay_invoice_bal_lbl').text('0.00 د.أ');
+                $('#pay_amount').val('0.00').attr('min', '0.01').removeAttr('max');
+
+                $.post(AJAX_URL, {
+                    action:           'olama_reg_get_family_billing',
+                    nonce:            REG_NONCE,
+                    family_uid:       customer.uid,
+                    academic_year_id: state.currentYearId || 0
+                }, function (res) {
+                    $invSelect.empty().append('<option value="">-- اختر الفاتورة --</option>');
+                    if (res.success && res.data.invoices) {
+                        res.data.invoices.forEach(function (inv) {
+                            if (parseFloat(inv.balance) > 0 && inv.status !== 'cancelled' && inv.status !== 'draft') {
+                                var isSelected = (parseInt(inv.id) === parseInt(invoiceId)) ? 'selected' : '';
+                                $invSelect.append('<option value="' + inv.id + '" data-bal="' + inv.balance + '" ' + isSelected + '>' + inv.invoice_number + ' (المتبقي: ' + parseFloat(inv.balance).toFixed(2) + ')</option>');
+                            }
+                        });
+                    }
+                    // Trigger change so the amount fields and max limits are filled automatically
+                    $invSelect.trigger('change');
+                });
+
+                // Open the modal
+                $('#olama-reg-payment-modal').fadeIn(200);
+
+                // Initialize datepicker
+                if (typeof $.fn.datepicker !== 'undefined') {
+                    $('#olama-reg-payment-modal').find('.olama-reg-datepicker, .os-datepicker').each(function () {
+                        if (!$(this).hasClass('hasDatepicker')) {
+                            $(this).datepicker({ dateFormat: 'yy-mm-dd', changeYear: true, changeMonth: true, yearRange: '1970:2050' });
+                        }
+                    });
+                }
+            }
         });
 
         // Intercept Settlement Quick Action click to open modal inline on customer hub page
@@ -1786,13 +1901,188 @@
             });
         });
 
-        // Phase 6: Preload customer/family if passed in URL
-        $('#of-types').on('click','button',function(){
-            const q=$('#os-hub-search-input').val();
-            TypeSelector.select(this.dataset.kind);
-            $('#os-hub-search-input').val(q).trigger('input');
+        // Intercept Custom Payment Quick Action click to open modal inline on customer hub page
+        $(document).on('click', '#os-hub-qaction-custom-payment', function (e) {
+            e.preventDefault();
+            var customer = state.currentCustomer;
+            if (!customer) return;
+
+            var isFamily = (customer.type === 'family');
+
+            // Clear lists, loading, and messages
+            $('#cp_students_list').empty();
+            $('#cp_ext_students_list').empty();
+            $('#cp_total_display').text('0.00 د.أ');
+            $('#cp_amount').val('');
+            $('#cp_discount').val('0.00');
+            $('#cp_service_type').val('');
+            $('#cp_fee_template').val('');
+            $('#cp_response_msg').hide();
+            $('#cp_loading').hide();
+
+            // Ensure there is always a hidden input carrying customer_type
+            // (disabled radio buttons are ignored by serialize())
+            var $cpForm = $('#olama-reg-custom-payment-form');
+            $cpForm.find('input[name="customer_type"][type="hidden"]').remove();
+            $cpForm.append('<input type="hidden" name="customer_type" value="' + (isFamily ? 'internal' : 'external') + '">');
+
+            // Set inputs
+            if (isFamily) {
+                $('#cp_type_internal').prop('checked', true);
+                $('#cp_internal_customer_wrap').show();
+                $('#cp_external_customer_wrap').hide();
+
+                // Prefill and lock select
+                var $familySelect = $('#cp_family_search');
+                $familySelect.empty().append(new Option(customer.name + ' (' + customer.uid + ')', customer.uid, true, true));
+                $familySelect.prop('disabled', true);
+                $('#cp_family_uid').val(customer.uid);
+                $('#cp_customer_uid').val('');
+
+                // Load students directly via AJAX (trigger('change') won't fire on disabled element)
+                var $list = $('#cp_students_list');
+                $('#cp_students_container').show();
+                $list.html('<div style="grid-column:1/-1; text-align:center; color:var(--reg-primary);"><span class="spinner is-active" style="float:none;"></span> جاري تحميل الطلاب...</div>');
+
+                $.post(AJAX_URL, {
+                    action:     'olama_reg_get_family_students',
+                    nonce:      REG_NONCE,
+                    family_uid: customer.uid
+                }, function (res) {
+                    $list.empty();
+                    if (res.success && res.data.students && res.data.students.length) {
+                        res.data.students.forEach(function (st) {
+                            $list.append(
+                                '<label style="display:flex; align-items:center; gap:8px; padding:10px; background:#fff; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer;">'
+                                + '<input type="checkbox" name="student_uids[]" value="' + escHtml(st.student_uid) + '" class="cp-student-check" checked style="width:16px;height:16px;">'
+                                + '<span>'
+                                + '<span style="display:block; font-weight:700;">' + escHtml(st.student_name || 'بدون اسم') + '</span>'
+                                + '<span style="display:block; font-size:11px; color:#64748b;">' + escHtml(st.grade_name || '') + '</span>'
+                                + '</span></label>'
+                            );
+                        });
+                    } else {
+                        $list.html('<div style="grid-column:1/-1; color:#dc2626;">لا يوجد طلاب نشطين لهذه العائلة.</div>');
+                    }
+                }).fail(function () {
+                    $list.html('<div style="grid-column:1/-1; color:#dc2626;">تعذر تحميل الطلاب.</div>');
+                });
+
+            } else {
+                $('#cp_type_external').prop('checked', true);
+                $('#cp_internal_customer_wrap').hide();
+                $('#cp_external_customer_wrap').show();
+
+                // Prefill and lock select
+                var $extSelect = $('#cp_ext_customer_search');
+                var payerId = customer.internal_id || customer.id || '';
+                $extSelect.empty().append(new Option(customer.name + ' (' + customer.uid + ')', payerId, true, true));
+                $extSelect.prop('disabled', true);
+                $('#cp_ext_customer_id').val(payerId);
+                $('#cp_customer_uid').val(customer.uid);
+
+                // Load children directly via AJAX (trigger('change') won't fire on disabled element)
+                if (payerId) {
+                    $('#cp_ext_no_customer_msg').hide();
+                    $('#cp_ext_children_section').show();
+                    var $extList = $('#cp_ext_students_list');
+                    $extList.html('<div style="grid-column:1/-1; text-align:center; color:var(--reg-primary);"><span class="spinner is-active" style="float:none;"></span> جاري التحميل...</div>');
+                    $('#cp_ext_no_children_msg').hide();
+
+                    $.post(AJAX_URL, {
+                        action:      'olama_reg_get_external_customer_children',
+                        nonce:       REG_NONCE,
+                        customer_id: payerId
+                    }, function (res) {
+                        $extList.empty();
+                        var children = (res.success) ? (res.data.children || []) : [];
+                        if (children.length) {
+                            children.forEach(function (ch) {
+                                var chId = 'cp_ext_ch_' + ch.id;
+                                $extList.append(
+                                    '<label for="' + chId + '" style="display:flex; align-items:center; gap:8px; padding:10px; background:#fff; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer;">'
+                                    + '<input type="checkbox" id="' + chId + '" class="cp-ext-student-check" name="child_ids[]" value="' + ch.id + '" checked style="width:16px;height:16px;">'
+                                    + '<span>'
+                                    + '<span style="display:block; font-weight:700;">' + escHtml(ch.child_name) + '</span>'
+                                    + '<span style="display:block; font-size:11px; color:#64748b;">' + escHtml(ch.grade || 'بدون صف') + '</span>'
+                                    + '</span></label>'
+                                );
+                            });
+                            $('#cp_ext_no_children_msg').hide();
+                        } else {
+                            $('#cp_ext_no_children_msg').show();
+                        }
+                    }).fail(function () {
+                        $extList.html('<div style="grid-column:1/-1; color:#dc2626;">تعذر تحميل الأبناء.</div>');
+                        $('#cp_ext_no_children_msg').hide();
+                    });
+                }
+            }
+
+            // Open the modal!
+            $('#olama-reg-custom-payment-modal').fadeIn(200);
         });
-        if(!HUB_DATA.preloadCustomer && document.querySelector('#oin .of-bar')) TypeSelector.select('all');
+
+        // Intercept Custom Payment form submit to reload dashboard page contextually on success
+        $(document).on('submit', '#olama-reg-custom-payment-form', function (e) {
+            e.preventDefault();
+            e.stopImmediatePropagation(); // Prevents olama-reg.js submit handler from running!
+            
+            const isExternal = $('input[name="customer_type"]:checked').val() === 'external';
+            const isDirect = $('#cp_ext_pay_customer_direct').is(':checked');
+            const internalCount = $('.cp-student-check:checked').length;
+            const externalCount = isDirect ? 1 : $('.cp-ext-student-check:checked').length;
+
+            if (!isExternal && internalCount === 0) { $('#cp_students_error').show(); return; }
+            if (isExternal && externalCount === 0) { alert('يجب اختيار ابن واحد على الأقل، أو تفعيل "دفعة مباشرة للعميل".'); return; }
+
+            const $form = $(this);
+            const $btn = $('#cp_submit_btn');
+            const $loading = $('#cp_loading');
+            const $msg = $('#cp_response_msg');
+
+            $btn.prop('disabled', true); $loading.show(); $msg.hide();
+
+            let formData = $form.serialize();
+
+            if (isExternal) {
+                const extCustomerId = parseInt($('#cp_ext_customer_id').val()) || 0;
+                if (!extCustomerId) {
+                    $msg.html('<div class="notice notice-error inline" style="padding:10px;"><p>يرجى تحديد عميل خارجي.</p></div>').fadeIn();
+                    $btn.prop('disabled', false); $loading.hide(); return;
+                }
+                formData += '&is_external_customer=1';
+                if (isDirect) {
+                    formData = formData.replace(/child_ids%5B%5D=[^&]*/g, '').replace(/child_ids%5B%5D/g, '');
+                }
+            }
+
+            $.post(AJAX_URL, 'action=olama_reg_save_custom_payment&nonce=' + REG_NONCE + '&' + formData)
+                .done(res => {
+                    if (res.success) {
+                        $msg.html('<div class="notice notice-success inline" style="padding:10px;"><p>' + res.data.message + '</p></div>').fadeIn();
+                        
+                        // Open receipt in new tab
+                        const invoiceId = res.data.payment_id || (res.data.invoice_ids && res.data.invoice_ids[0]);
+                        if (invoiceId) {
+                            const url = new URL(window.location.href);
+                            url.searchParams.set('page', 'olama-registration-payments');
+                            url.searchParams.set('action', 'print_receipt');
+                            url.searchParams.set('id', invoiceId);
+                            window.open(url.toString(), '_blank');
+                        }
+
+                        $('#olama-reg-custom-payment-modal').fadeOut(200);
+                        hubNotice(res.data.message);
+                        refreshDashboardTiles(['invoices', 'payments', 'financial', 'statement', 'history']);
+                    } else {
+                        $msg.html('<div class="notice notice-error inline" style="padding:10px;"><p>' + (res.data?.message || 'حدث خطأ.') + '</p></div>').fadeIn();
+                    }
+                })
+                .always(() => { $btn.prop('disabled', false); $loading.hide(); });
+        });
+
+        // Phase 6: Preload customer/family if passed in URL
         if (HUB_DATA.preloadCustomer) {
             state.currentType = HUB_DATA.preloadCustomer.type;
             TypeBadge.update(state.currentType);

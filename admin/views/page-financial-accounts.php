@@ -1,7 +1,6 @@
 <?php
-if (defined("ABSPATH") && Olama_Reg_Cash_Session::blind()) wp_die("هذه الصفحة للمراجعة فقط.");
 /**
- * Financial accounts and transfers.
+ * Financial accounts and receipt repair tools.
  */
 if ( ! defined( 'ABSPATH' ) ) exit;
 
@@ -12,15 +11,7 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
     check_admin_referer( 'olama_financial_accounts_action', 'olama_financial_accounts_nonce' );
     $action = sanitize_key( $_POST['financial_action'] ?? '' );
 
-    if (in_array($action,['assign_cash','deposit_cash','release_hold'],true)) {
-        $result=match ($action) {
-            'assign_cash'=>Olama_Reg_Custody::assign(absint($_POST['cashier']),absint($_POST['cash_account'])),
-            'deposit_cash'=>Olama_Reg_Custody::deposit(absint($_POST['session']),absint($_POST['bank']),$_POST['amount'],$_POST['date'],$_POST['slip']),
-            'release_hold'=>Olama_Reg_Custody::release($_POST['counted'],sanitize_text_field($_POST['reason']))
-        };
-        if (is_wp_error($result)) $error=$result->get_error_message();
-        else $notice='تم التسجيل في سجل التدقيق.';
-    } elseif ( $action === 'save_account' ) {
+    if ( $action === 'save_account' ) {
         $result = Olama_Reg_Financial_Account::save( $_POST );
         $notice = is_wp_error( $result ) ? '' : __( 'تم حفظ الحساب المالي.', 'olama-registration' );
         $error = is_wp_error( $result ) ? $result->get_error_message() : '';
@@ -29,7 +20,22 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
         $notice = is_wp_error( $result ) ? '' : __( 'تم تحديث حالة الحساب.', 'olama-registration' );
         $error = is_wp_error( $result ) ? $result->get_error_message() : '';
     } elseif ( $action === 'repair_receipts' ) {
-        wp_die('إصلاح الحركات معطل.', '', ['response'=>403]);
+        $result = Olama_Reg_Receipt_Repair::run( [
+            'payment_numbers' => ! empty( $_POST['repair_payment_numbers'] ),
+            'accounts'        => ! empty( $_POST['repair_accounts'] ),
+            'movements'       => ! empty( $_POST['repair_movements'] ),
+        ] );
+        if ( is_wp_error( $result ) ) {
+            $error = $result->get_error_message();
+        } else {
+            $notice = sprintf(
+                __( 'تم الإصلاح: %1$d أرقام سندات، %2$d حسابات، %3$d حركات جديدة، %4$d تعارضات حركات قديمة.', 'olama-registration' ),
+                (int) $result['payment_numbers'],
+                (int) $result['accounts'],
+                (int) $result['movements'],
+                (int) ( $result['movement_conflicts'] ?? 0 )
+            );
+        }
     } elseif ( $action === 'transfer_between_accounts' ) {
         $result = Olama_Reg_Cash_Bank_Movement::record_transfer(
             absint( $_POST['from_account_id'] ?? 0 ),
@@ -51,6 +57,7 @@ if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
 
 $accounts = Olama_Reg_Financial_Account::all();
 $type_labels = Olama_Reg_Financial_Account::type_labels();
+$repair_preview = Olama_Reg_Receipt_Repair::preview();
 $posting_year = absint($_GET['year_id'] ?? Olama_Reg_Fiscal_Year::active());
 $recent_transfers = Olama_Reg_Cash_Bank_Movement::get_transfers( 12, $posting_year );
 $money = static function ( $amount ): string {
@@ -64,13 +71,9 @@ $money = static function ( $amount ): string {
         <button class="button">تصفية التحويلات</button>
     </form>
     <div class="olama-reg-page-header">
-        <h1><span class="dashicons dashicons-bank"></span> <?php esc_html_e( 'الحسابات المالية ومطابقة الحركات', 'olama-registration' ); ?></h1>
+        <h1><span class="dashicons dashicons-bank"></span> <?php esc_html_e( 'الحسابات المالية وأدوات الإصلاح', 'olama-registration' ); ?></h1>
     </div>
 
-    <?php if (current_user_can('olama_manage_financial_accounts') && current_user_can('olama_review_cash_session')) {
-        include __DIR__.'/partial-unlinked-cash.php';
-        include __DIR__.'/partial-custody.php';
-    } ?>
     <?php if ( $notice ) : ?>
         <div class="notice notice-success is-dismissible"><p><?php echo esc_html( $notice ); ?></p></div>
     <?php endif; ?>
@@ -263,7 +266,7 @@ $money = static function ( $amount ): string {
                                         <input type="number" name="opening_balance" value="<?php echo esc_attr( number_format( (float) $account->opening_balance, 2, '.', '' ) ); ?>" step="0.01">
                                         <label><input type="checkbox" name="is_default" value="1" <?php checked( (int) $account->is_default, 1 ); ?>> <?php esc_html_e( 'افتراضي', 'olama-registration' ); ?></label>
                                         <label><input type="checkbox" name="is_active" value="1" <?php checked( (int) $account->is_active, 1 ); ?>> <?php esc_html_e( 'نشط', 'olama-registration' ); ?></label>
-                                        <textarea name="notes" rows="2"><?php echo esc_textarea( $account->notes ?? '' ); ?></textarea>
+                                        <textarea name="notes" rows="2"><?php echo esc_textarea( $account->notes ); ?></textarea>
                                         <button type="submit" class="button button-primary button-small"><?php esc_html_e( 'حفظ', 'olama-registration' ); ?></button>
                                     </form>
                                 </details>
@@ -275,4 +278,30 @@ $money = static function ( $amount ): string {
         </div>
     </div>
 
+    <div class="olama-reg-section">
+        <h3 class="olama-reg-section-title"><span class="dashicons dashicons-update"></span> <?php esc_html_e( 'إصلاح السندات القديمة', 'olama-registration' ); ?></h3>
+        <p>
+            <?php
+            echo esc_html( sprintf(
+                __( 'المعاينة الحالية: %1$d سند بلا رقم، %2$d سند بلا حساب، %3$d سند منشور بلا حركة مالية، %4$d حركة قديمة متعارضة.', 'olama-registration' ),
+                (int) $repair_preview['missing_payment_no'],
+                (int) $repair_preview['missing_account'],
+                (int) $repair_preview['missing_movements'],
+                (int) ( $repair_preview['mismatched_movements'] ?? 0 )
+            ) );
+            ?>
+        </p>
+        <form method="post" class="olama-reg-grid olama-reg-grid--compact">
+            <?php wp_nonce_field( 'olama_financial_accounts_action', 'olama_financial_accounts_nonce' ); ?>
+            <input type="hidden" name="financial_action" value="repair_receipts">
+            <label><input type="checkbox" name="repair_payment_numbers" value="1" checked> <?php esc_html_e( 'توليد أرقام للسندات القديمة', 'olama-registration' ); ?></label>
+            <label><input type="checkbox" name="repair_accounts" value="1" checked> <?php esc_html_e( 'ربط السندات بالحسابات الافتراضية', 'olama-registration' ); ?></label>
+            <label><input type="checkbox" name="repair_movements" value="1" checked> <?php esc_html_e( 'مصالحة حركات السندات المنشورة وإصلاح تعارضاتها', 'olama-registration' ); ?></label>
+            <div style="display:flex; align-items:flex-end;">
+                <button type="submit" class="olama-reg-btn olama-reg-btn--secondary">
+                    <span class="dashicons dashicons-admin-tools"></span> <?php esc_html_e( 'تشغيل الإصلاح المحدد', 'olama-registration' ); ?>
+                </button>
+            </div>
+        </form>
+    </div>
 </div>

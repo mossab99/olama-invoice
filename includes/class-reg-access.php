@@ -68,8 +68,6 @@ class Olama_Reg_Access {
                     'label'      => __( 'Payments and receipts', 'olama-registration' ),
                     'capability' => 'olama_manage_registration_payments',
                     'actions'    => [
-                        self::action( 'correct_payment_method', __( 'Correct payment method', 'olama-registration' ), 'olama_correct_payment_method' ),
-                        self::action( 'approve_payment_correction', __( 'Approve payment correction', 'olama-registration' ), 'olama_approve_payment_correction' ),
                         self::action( 'record_payment', __( 'Record payments', 'olama-registration' ), 'olama_record_payments' ),
                         self::action( 'reverse_payment', __( 'Reverse payments', 'olama-registration' ), 'olama_reverse_payments' ),
                         self::action( 'confirm_bank_payment', __( 'Review bank payments', 'olama-registration' ), 'olama_confirm_bank_payments' ),
@@ -80,7 +78,6 @@ class Olama_Reg_Access {
                         self::action( 'transfer_cash_bank', __( 'Transfer cash to bank', 'olama-registration' ), 'olama_transfer_cash_bank' ),
                     ],
                 ],
-                [ 'id' => 'olama_invoice.settings', 'type' => 'submenu', 'label' => __( 'Financial settings', 'olama-registration' ), 'capability' => 'olama_manage_financial_settings' ],
                 [
                     'id'         => 'olama_invoice.accounts',
                     'type'       => 'submenu',
@@ -93,7 +90,6 @@ class Olama_Reg_Access {
                     'label'      => __( 'Financial reports', 'olama-registration' ),
                     'capability' => 'olama_manage_registration_reports',
                     'actions'    => [
-                        self::action( 'close_financial_year', __( 'Close financial year', 'olama-registration' ), 'olama_close_financial_year' ),
                         self::action( 'cash_reports', __( 'View cash reports', 'olama-registration' ), 'olama_view_cash_reports' ),
                     ],
                 ],

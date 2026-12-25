@@ -40,7 +40,7 @@ defined( 'ABSPATH' ) || exit;
         <th>رقم السند</th><th>التاريخ</th><th>الفاتورة</th><th>طريقة الدفع</th><th>المبلغ</th>
     </tr></thead>
     <tbody>
-        <?php foreach ( Olama_Reg_Collection::collapse($statement->payments) as $p ) :
+        <?php foreach ( $statement->payments as $p ) :
             $current = (int) $p->id === (int) $payment->id;
             ?>
             <tr class="<?php echo $current ? 'current' : ''; ?>">
