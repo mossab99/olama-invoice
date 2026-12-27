@@ -87,8 +87,8 @@ if ( $editing ) {
         </div>
 
         <nav class="nav-tab-wrapper wp-clearfix" style="margin-bottom:20px;">
-            <a href="?page=olama-registration-agreements&tab=agreements" class="nav-tab"><?php esc_html_e( 'العقود', 'olama-registration' ); ?></a>
-            <a href="?page=olama-registration-agreements&tab=templates" class="nav-tab nav-tab-active"><?php esc_html_e( 'نماذج العقود', 'olama-registration' ); ?></a>
+            <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_agreements')) : ?><a href="?page=olama-registration-agreements&tab=agreements" class="nav-tab"><?php esc_html_e( 'العقود', 'olama-registration' ); ?></a><?php endif; ?>
+            <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_templates')) : ?><a href="?page=olama-registration-agreements&tab=templates" class="nav-tab nav-tab-active"><?php esc_html_e( 'نماذج العقود', 'olama-registration' ); ?></a><?php endif; ?>
         </nav>
 
         <?php if ( isset( $_GET['updated'] ) ) : ?>
@@ -180,8 +180,8 @@ $templates = Olama_Reg_Agreement_Templates::get_list();
     </div>
 
     <nav class="nav-tab-wrapper wp-clearfix" style="margin-bottom:20px;">
-        <a href="?page=olama-registration-agreements&tab=agreements" class="nav-tab"><?php esc_html_e( 'العقود', 'olama-registration' ); ?></a>
-        <a href="?page=olama-registration-agreements&tab=templates" class="nav-tab nav-tab-active"><?php esc_html_e( 'نماذج العقود', 'olama-registration' ); ?></a>
+        <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_agreements')) : ?><a href="?page=olama-registration-agreements&tab=agreements" class="nav-tab"><?php esc_html_e( 'العقود', 'olama-registration' ); ?></a><?php endif; ?>
+        <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_templates')) : ?><a href="?page=olama-registration-agreements&tab=templates" class="nav-tab nav-tab-active"><?php esc_html_e( 'نماذج العقود', 'olama-registration' ); ?></a><?php endif; ?>
     </nav>
 
     <div class="olama-reg-section">

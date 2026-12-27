@@ -14,15 +14,15 @@ $active_view = sanitize_text_field( $_GET['view'] ?? 'families' );
     </h1>
 
     <h2 class="nav-tab-wrapper olama-reg-tabs" style="margin-bottom: 20px;">
-        <a href="?page=olama-registration-contacts&view=families" class="nav-tab <?php echo $active_view === 'families' ? 'nav-tab-active' : ''; ?>">
+        <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_contacts_tab_families')) : ?><a href="?page=olama-registration-contacts&view=families" class="nav-tab <?php echo $active_view === 'families' ? 'nav-tab-active' : ''; ?>">
             <span class="dashicons dashicons-groups" style="line-height:1.5;"></span> العائلات
-        </a>
-        <a href="?page=olama-registration-contacts&view=students" class="nav-tab <?php echo $active_view === 'students' ? 'nav-tab-active' : ''; ?>">
+        </a><?php endif; ?>
+        <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_contacts_tab_students')) : ?><a href="?page=olama-registration-contacts&view=students" class="nav-tab <?php echo $active_view === 'students' ? 'nav-tab-active' : ''; ?>">
             <span class="dashicons dashicons-welcome-learn-more" style="line-height:1.5;"></span> الطلاب
-        </a>
-        <a href="?page=olama-registration-contacts&view=customers" class="nav-tab <?php echo $active_view === 'customers' ? 'nav-tab-active' : ''; ?>">
+        </a><?php endif; ?>
+        <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_contacts_tab_customers')) : ?><a href="?page=olama-registration-contacts&view=customers" class="nav-tab <?php echo $active_view === 'customers' ? 'nav-tab-active' : ''; ?>">
             <span class="dashicons dashicons-businessman" style="line-height:1.5;"></span> العملاء الخارجيين
-        </a>
+        </a><?php endif; ?>
     </h2>
 
     <div class="olama-reg-tab-content active" style="padding: 10px 0;">

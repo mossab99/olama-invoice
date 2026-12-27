@@ -265,15 +265,30 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
     </nav>
 
     <nav class="nav-tab-wrapper wp-clearfix os-nav-tabs olama-contract-tabs">
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_header')) : ?>
         <a href="#tab-header" class="nav-tab nav-tab-active"><?php esc_html_e('ملخص العقد', 'olama-registration'); ?></a>
+    <?php endif; ?>
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_data')) : ?>
         <a href="#tab-data" class="nav-tab"><?php esc_html_e('بيانات العقد', 'olama-registration'); ?></a>
+    <?php endif; ?>
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_fees')) : ?>
         <a href="#tab-fees" class="nav-tab <?php echo $is_new ? 'os-disabled' : ''; ?>"><?php esc_html_e('الرسوم', 'olama-registration'); ?></a>
+    <?php endif; ?>
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_installments')) : ?>
         <a href="#tab-installments" class="nav-tab <?php echo $is_new ? 'os-disabled' : ''; ?>"><?php esc_html_e('الأقساط والاستحقاقات', 'olama-registration'); ?></a>
+    <?php endif; ?>
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_payments')) : ?>
         <a href="#tab-payments" class="nav-tab <?php echo $is_new ? 'os-disabled' : ''; ?>"><?php esc_html_e('الدفعات والسندات', 'olama-registration'); ?></a>
+    <?php endif; ?>
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_adjustments')) : ?>
         <a href="#tab-adjustments" class="nav-tab <?php echo $is_new ? 'os-disabled' : ''; ?>"><?php esc_html_e('التعديلات المالية', 'olama-registration'); ?></a>
+    <?php endif; ?>
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_activity')) : ?>
         <a href="#tab-activity" class="nav-tab <?php echo $is_new ? 'os-disabled' : ''; ?>"><?php esc_html_e('سجل النشاط', 'olama-registration'); ?></a>
+    <?php endif; ?>
     </nav>
 
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_header')) : ?>
     <div class="os-tab-content active" id="tab-header">
         <div class="olama-reg-section olama-contract-panel">
             <?php if ($has_financial_impact): ?>
@@ -309,7 +324,9 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
             </div>
         </div>
     </div>
+    <?php endif; ?>
 
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_data')) : ?>
     <div class="os-tab-content" id="tab-data" style="display:none;">
         <div class="olama-reg-section">
             <form id="os-form-agreement-header" style="margin:0;">
@@ -454,7 +471,9 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
             </div>
         </div>
     </div>
+    <?php endif; ?>
 
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_fees')) : ?>
     <div class="os-tab-content" id="tab-fees" style="display:none;">
         <?php 
         $invoice_id = 0;
@@ -510,7 +529,9 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
             <?php endif; ?>
         </div>
     </div>
+    <?php endif; ?>
 
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_installments')) : ?>
     <div class="os-tab-content" id="tab-installments" style="display:none;">
         <div class="olama-reg-section olama-contract-panel">
             <h3 class="olama-reg-section-title"><?php esc_html_e('توزيع الاستحقاق', 'olama-registration'); ?></h3>
@@ -737,7 +758,9 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
             </div>
         </div>
     </div>
+    <?php endif; ?>
 
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_payments')) : ?>
     <div class="os-tab-content" id="tab-payments" style="display:none;">
         <div class="olama-reg-section olama-contract-panel">
             <div class="olama-section-toolbar">
@@ -781,7 +804,9 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
             </div>
         </div>
     </div>
+    <?php endif; ?>
 
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_adjustments')) : ?>
     <div class="os-tab-content" id="tab-adjustments" style="display:none;">
         <div class="olama-reg-section olama-contract-panel">
             <div class="olama-section-toolbar">
@@ -829,7 +854,9 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
             <div class="olama-lock-alert olama-lock-alert--info"><?php esc_html_e('أمثلة على التعديلات المالية: إضافة بند، تخفيض رسوم، زيادة رسوم، خصم لاحق، تعديل تاريخ استحقاق، أو إلغاء عقد. يتم ربط التنفيذ الكامل بمنطق التعديلات المالية الخلفي عند توفره.', 'olama-registration'); ?></div>
         </div>
     </div>
+    <?php endif; ?>
 
+    <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_agreements_tab_activity')) : ?>
     <div class="os-tab-content" id="tab-activity" style="display:none;">
         <div class="olama-reg-section olama-contract-panel">
             <h3 class="olama-reg-section-title"><?php esc_html_e('سجل النشاط والتدقيق', 'olama-registration'); ?></h3>
@@ -920,6 +947,7 @@ window.payerChildren = <?php echo $payer_children_json; ?>;
             </div>
         </div>
     </div>
+    <?php endif; ?>
 
 </div>
 

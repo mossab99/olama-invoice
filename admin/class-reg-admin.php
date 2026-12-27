@@ -46,7 +46,7 @@ class Olama_Reg_Admin {
             'olama-registration',
             __( 'Contacts', 'olama-registration' ),
             __( 'جهات الاتصال', 'olama-registration' ),
-            'olama_manage_registration_families',
+            'olama_page_registration_contacts',
             'olama-registration-contacts',
             [ $this, 'render_families' ]
         );
@@ -103,7 +103,7 @@ class Olama_Reg_Admin {
             'olama-registration',
             __( 'Custom Payments', 'olama-registration' ),
             __( 'دفعات مخصصة', 'olama-registration' ),
-            'olama_manage_registration_payments',
+            'olama_page_registration_custom_payments',
             'olama-registration-custom-payments',
             [ $this, 'render_custom_payments' ]
         );
@@ -121,7 +121,7 @@ class Olama_Reg_Admin {
             'olama-registration',
             __( 'Cash Sessions', 'olama-registration' ),
             __( 'الصناديق والجرد اليومي', 'olama-registration' ),
-            'olama_manage_registration_payments',
+            'olama_page_registration_cash_sessions',
             'olama-registration-cash-sessions',
             [ $this, 'render_cash_sessions' ]
         );
@@ -130,7 +130,7 @@ class Olama_Reg_Admin {
             'olama-registration',
             __( 'Payment Review', 'olama-registration' ),
             __( 'مراجعة التحويلات', 'olama-registration' ),
-            'olama_manage_registration_payments',
+            'olama_page_registration_payment_review',
             'olama-registration-payment-review',
             [ $this, 'render_payment_review' ]
         );
@@ -139,7 +139,7 @@ class Olama_Reg_Admin {
             'olama-registration',
             __( 'Settlement Receipts', 'olama-registration' ),
             __( 'إيصالات التسوية', 'olama-registration' ),
-            'olama_manage_registration_payments',
+            'olama_page_registration_settlements',
             'olama-registration-settlements',
             [ $this, 'render_settlements' ]
         );
@@ -148,7 +148,7 @@ class Olama_Reg_Admin {
             'olama-registration',
             __( 'Settings', 'olama-registration' ),
             __( 'الإعدادات', 'olama-registration' ),
-            'manage_options',
+            'olama_page_registration_settings',
             'olama-registration-settings',
             [ $this, 'render_settings' ]
         );
@@ -171,13 +171,14 @@ class Olama_Reg_Admin {
     // ── Page Renderers ────────────────────────────────────────────────────────
 
     public function render_families(): void {
-        if ( ! current_user_can( 'olama_manage_registration_families' ) && ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
+        if ( ! current_user_can( 'olama_page_registration_contacts' ) && ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
 
         // Print action — output the print view and exit
         $action     = sanitize_text_field( $_GET['action'] ?? '' );
         $family_uid = sanitize_text_field( $_GET['family_uid'] ?? '' );
 
         if ( $action === 'print' && $family_uid ) {
+            if (!current_user_can('olama_page_registration_contacts_tab_families')) wp_die('Access denied.', '', array('response'=>403));
             include OLAMA_REG_PATH . 'admin/views/partial-print-card.php';
             return;
         }
@@ -253,22 +254,22 @@ class Olama_Reg_Admin {
     }
 
     public function render_cash_sessions(): void {
-        if ( ! Olama_Reg_Payment_Policy::current_user_can_any( [ 'olama_open_cash_session', 'olama_close_cash_session', 'olama_review_cash_session', 'olama_manage_registration_payments' ] ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
+        if ( ! current_user_can( 'olama_page_registration_cash_sessions' ) && ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
         include OLAMA_REG_PATH . 'admin/views/page-cash-sessions.php';
     }
 
     public function render_payment_review(): void {
-        if ( ! Olama_Reg_Payment_Policy::current_user_can_any( [ 'olama_confirm_bank_payments', 'olama_manage_registration_payments' ] ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
+        if ( ! current_user_can( 'olama_page_registration_payment_review' ) && ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
         include OLAMA_REG_PATH . 'admin/views/page-payment-review.php';
     }
 
     public function render_custom_payments(): void {
-        if ( ! current_user_can( 'olama_manage_registration_payments' ) && ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
+        if ( ! current_user_can( 'olama_page_registration_custom_payments' ) && ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
         include OLAMA_REG_PATH . 'admin/views/page-custom-payments.php';
     }
 
     public function render_settlements(): void {
-        if ( ! current_user_can( 'olama_manage_registration_payments' ) && ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
+        if ( ! current_user_can( 'olama_page_registration_settlements' ) && ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
 
         $action = sanitize_text_field( $_GET['action'] ?? '' );
         if ( $action === 'print' ) {
@@ -280,7 +281,7 @@ class Olama_Reg_Admin {
     }
 
     public function render_settings(): void {
-        if ( ! current_user_can( 'manage_options' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
+        if ( ! current_user_can( 'manage_options' ) && ! current_user_can( 'olama_page_registration_settings' ) ) wp_die( __( 'Unauthorized', 'olama-registration' ) );
         include OLAMA_REG_PATH . 'admin/views/page-settings.php';
     }
 

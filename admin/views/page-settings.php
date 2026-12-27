@@ -58,14 +58,21 @@ $agreement_first_payment_amount = max( 0, (float) get_option( 'olama_reg_agreeme
 
     <div class="olama-reg-box" style="max-width: 800px; margin-top: 20px;">
         <h2 class="nav-tab-wrapper wp-clearfix os-nav-tabs" style="margin-bottom: 20px; border-bottom: 1px solid #e2e8f0; padding-bottom: 0;">
+            <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_settings_tab_services')) : ?>
             <a href="#tab-services" class="nav-tab nav-tab-active" style="margin-bottom: -1px; background: #fff; border-bottom-color: #fff; color: var(--reg-primary); font-weight: 700;">قائمة الخدمات</a>
+            <?php endif; ?>
+            <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_settings_tab_agreement_natures')) : ?>
             <a href="#tab-agreement-natures" class="nav-tab" style="margin-bottom: -1px;">طبيعة العقد</a>
+            <?php endif; ?>
+            <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_settings_tab_system_reset')) : ?>
             <a href="#tab-system-reset" class="nav-tab" style="margin-bottom: -1px; color: #dc2626;">تهيئة النظام (حساس)</a>
+            <?php endif; ?>
         </h2>
 
         <form method="post" action="">
             <?php wp_nonce_field( 'save_settings', 'olama_reg_settings_nonce' ); ?>
             
+            <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_settings_tab_services')) : ?>
             <div class="os-tab-content active" id="tab-services">
                 <p style="color: var(--reg-text-muted); margin-bottom: 20px;">
                     قم بإدارة قائمة الخدمات التي تظهر عند إنشاء دفعات مخصصة (مثل المواصلات، الأنشطة، الخ).
@@ -92,7 +99,9 @@ $agreement_first_payment_amount = max( 0, (float) get_option( 'olama_reg_agreeme
                     </tbody>
                 </table>
             </div>
+            <?php endif; ?>
 
+            <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_settings_tab_agreement_natures')) : ?>
             <div class="os-tab-content" id="tab-agreement-natures" style="display:none;">
                 <p style="color: var(--reg-text-muted); margin-bottom: 20px;">
                     قم بإدارة قائمة طبيعة العقد التي تظهر في شاشة إنشاء عقد جديد.
@@ -139,6 +148,7 @@ $agreement_first_payment_amount = max( 0, (float) get_option( 'olama_reg_agreeme
                     </tbody>
                 </table>
             </div>
+            <?php endif; ?>
 
             <p class="submit" id="olama-reg-settings-submit-container">
                 <button type="submit" class="button button-primary" style="background: var(--reg-primary); border-color: var(--reg-primary);">
@@ -147,6 +157,7 @@ $agreement_first_payment_amount = max( 0, (float) get_option( 'olama_reg_agreeme
             </p>
         </form>
 
+        <?php if (!class_exists('Olama_Users_Navigation') || current_user_can('olama_page_registration_settings_tab_system_reset')) : ?>
         <div class="os-tab-content" id="tab-system-reset" style="display:none; padding-top: 10px;">
             <div style="background: #fef2f2; border-right: 4px solid #ef4444; padding: 15px; border-radius: 6px; margin-bottom: 20px; color: #991b1b;">
                 <h3 style="margin-top: 0; color: #991b1b; font-weight: 700;"><span class="dashicons dashicons-warning" style="margin-top: 4px; vertical-align: middle; margin-left: 5px;"></span>تنبيه هام جداً وحساس</h3>
@@ -214,6 +225,7 @@ $agreement_first_payment_amount = max( 0, (float) get_option( 'olama_reg_agreeme
                 <div id="reset-status-message" style="margin-top: 15px; display: none; padding: 12px; border-radius: 6px; font-size: 14px; line-height: 1.6;"></div>
             </div>
         </div>
+        <?php endif; ?>
     </div>
 </div>
 
