@@ -72,7 +72,7 @@ $money = static function ( $amount ): string {
     return number_format( (float) $amount, 2 );
 };
 
-$year_label = __( 'ط¬ظ…ظٹط¹ ط§ظ„ط£ط¹ظˆط§ظ… ط§ظ„ط¯ط±ط§ط³ظٹط©', 'olama-registration' );
+$year_label = __( 'جميع الأعوام الدراسية', 'olama-registration' );
 foreach ( $years as $y ) {
     if ( (int) $y->id === (int) $year_id ) {
         $year_label = $y->year_name;
@@ -190,37 +190,37 @@ if ( $action === 'export_cash_register_excel' ) {
     header( 'Content-Disposition: attachment; filename="cash-register-report-' . date( 'Y-m-d' ) . '.xls"' );
     echo "\xEF\xBB\xBF";
     ?>
-    <html lang="ar" dir="rtl">
+    <html lang="<?php echo function_exists('olama_erp_language') ? olama_erp_language() : 'ar'; ?>" dir="<?php echo function_exists('olama_erp_rtl') && !olama_erp_rtl() ? 'ltr' : 'rtl'; ?>">
     <head><meta charset="UTF-8"></head>
     <body>
     <table border="1">
         <thead>
             <tr>
-                <th><?php esc_html_e( 'ط±ظ‚ظ… ط§ظ„ط³ظ†ط¯', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'ط§ط³ظ… ط§ظ„ط·ط§ظ„ط¨', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'ط±ظ‚ظ… ط§ظ„ط·ط§ظ„ط¨', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'طھط§ط±ظٹط® ط§ظ„ظ‚ط¨ط¶', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'ط·ط±ظٹظ‚ط© ط§ظ„ط¯ظپط¹', 'olama-registration' ); ?></th>
+                <th><?php esc_html_e( 'رقم السند', 'olama-registration' ); ?></th>
+                <th><?php esc_html_e( 'اسم الطالب', 'olama-registration' ); ?></th>
+                <th><?php esc_html_e( 'رقم الطالب', 'olama-registration' ); ?></th>
+                <th><?php esc_html_e( 'تاريخ القبض', 'olama-registration' ); ?></th>
+                <th><?php esc_html_e( 'طريقة الدفع', 'olama-registration' ); ?></th>
                 <th><?php esc_html_e( 'طبيعة الحركة', 'olama-registration' ); ?></th>
                 <th><?php esc_html_e( 'قيمة الحركة', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'ط±ظ‚ظ… ط§ظ„ظ…ط±ط¬ط¹', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'ظ…ظ„ط§ط­ط¸ط§طھ', 'olama-registration' ); ?></th>
-                <th><?php esc_html_e( 'ط§ظ„ظ…ط³طھظ„ظ…', 'olama-registration' ); ?></th>
+                <th><?php esc_html_e( 'رقم المرجع', 'olama-registration' ); ?></th>
+                <th><?php esc_html_e( 'ملاحظات', 'olama-registration' ); ?></th>
+                <th><?php esc_html_e( 'المستلم', 'olama-registration' ); ?></th>
             </tr>
         </thead>
         <tbody>
             <?php foreach ( $cash_rows as $row ) : ?>
                 <tr>
                     <td><?php echo esc_html( '#' . $row->id ); ?></td>
-                    <td><?php echo esc_html( $row->student_name ?: 'â€”' ); ?></td>
-                    <td><?php echo esc_html( $row->student_identifier ?: 'â€”' ); ?></td>
+                    <td><?php echo esc_html( $row->student_name ?: '—' ); ?></td>
+                    <td><?php echo esc_html( $row->student_identifier ?: '—' ); ?></td>
                     <td><?php echo esc_html( $row->payment_date ); ?></td>
                     <td><?php echo esc_html( $method_labels[ $row->report_method ] ?? $row->report_method ); ?></td>
                     <td><?php echo $row->movement_nature === 'reversal' ? esc_html__( 'عكس سند قبض', 'olama-registration' ) : esc_html__( 'سند قبض', 'olama-registration' ); ?></td>
                     <td style="color:<?php echo $row->amount < 0 ? '#c62828' : '#17823b'; ?>;" dir="ltr"><?php echo esc_html( $money( $row->amount ) ); ?></td>
-                    <td><?php echo esc_html( $row->reference ?: 'â€”' ); ?></td>
-                    <td><?php echo esc_html( $row->notes ?: 'â€”' ); ?></td>
-                    <td><?php echo esc_html( $row->received_by_name ?: 'â€”' ); ?></td>
+                    <td><?php echo esc_html( $row->reference ?: '—' ); ?></td>
+                    <td><?php echo esc_html( $row->notes ?: '—' ); ?></td>
+                    <td><?php echo esc_html( $row->received_by_name ?: '—' ); ?></td>
                 </tr>
             <?php endforeach; ?>
         </tbody>
@@ -236,12 +236,12 @@ if ( $action === 'print_family_balances' ) {
     $school_name     = $school_settings['school_name_ar'] ?? get_bloginfo( 'name' );
     ?>
     <!DOCTYPE html>
-    <html lang="ar" dir="rtl">
+    <html lang="<?php echo function_exists('olama_erp_language') ? olama_erp_language() : 'ar'; ?>" dir="<?php echo function_exists('olama_erp_rtl') && !olama_erp_rtl() ? 'ltr' : 'rtl'; ?>">
     <head>
         <meta charset="UTF-8">
         <title>كشف أرصدة العائلات</title>
         <style>
-            body { font-family:Tajawal, Arial, sans-serif; color:#172033; margin:28px; direction:rtl; }
+            body { font-family:Tajawal, Arial, sans-serif; color:#172033; margin:28px; direction:inherit; }
             .no-print { margin-bottom:16px; text-align:left; }
             button { background:#E8920A; color:#fff; border:0; border-radius:6px; padding:9px 18px; font-weight:700; cursor:pointer; }
             h1 { margin:0 0 4px; font-size:24px; }
@@ -250,7 +250,7 @@ if ( $action === 'print_family_balances' ) {
             .box { border:1px solid #E0C090; background:#FFF8E7; padding:10px; border-radius:6px; }
             .box strong { display:block; font-size:17px; margin-top:4px; }
             table { width:100%; border-collapse:collapse; font-size:12px; }
-            th, td { border:1px solid #d8dee9; padding:8px; text-align:right; vertical-align:middle; }
+            th, td { border:1px solid #d8dee9; padding:8px; text-align:start; vertical-align:middle; }
             th { background:#1A1A2E; color:#fff; }
             .amount { direction:ltr; text-align:left; font-weight:700; }
             .debit { color:#c62828; }
@@ -316,12 +316,12 @@ if ( $action === 'print_cash_register' || $action === 'export_cash_register_pdf'
     $school_name = $school_settings['school_name_ar'] ?? get_bloginfo( 'name' );
     ?>
     <!DOCTYPE html>
-    <html lang="ar" dir="rtl">
+    <html lang="<?php echo function_exists('olama_erp_language') ? olama_erp_language() : 'ar'; ?>" dir="<?php echo function_exists('olama_erp_rtl') && !olama_erp_rtl() ? 'ltr' : 'rtl'; ?>">
     <head>
         <meta charset="UTF-8">
-        <title><?php esc_html_e( 'ط¬ط±ط¯ ط§ظ„طµظ†ط¯ظˆظ‚', 'olama-registration' ); ?></title>
+        <title><?php esc_html_e( 'جرد الصندوق', 'olama-registration' ); ?></title>
         <style>
-            body { font-family: Tajawal, Arial, sans-serif; color:#1a1a2e; margin:28px; direction:rtl; }
+            body { font-family: Tajawal, Arial, sans-serif; color:#1a1a2e; margin:28px; direction:inherit; }
             .no-print { margin-bottom:16px; text-align:left; }
             button { background:#E8920A; color:#fff; border:0; border-radius:6px; padding:9px 18px; font-weight:700; cursor:pointer; }
             h1 { margin:0 0 4px; font-size:24px; }
@@ -330,28 +330,28 @@ if ( $action === 'print_cash_register' || $action === 'export_cash_register_pdf'
             .box { border:1px solid #E0C090; background:#FFF8E7; padding:10px; border-radius:6px; }
             .box strong { display:block; font-size:17px; margin-top:4px; }
             table { width:100%; border-collapse:collapse; font-size:12px; }
-            th, td { border:1px solid #d8dee9; padding:7px; text-align:right; vertical-align:top; }
+            th, td { border:1px solid #d8dee9; padding:7px; text-align:start; vertical-align:top; }
             th { background:#1A1A2E; color:#fff; }
             @media print { .no-print { display:none; } body { margin:0; } }
         </style>
     </head>
     <body>
         <div class="no-print">
-            <button onclick="window.print();"><?php echo $action === 'export_cash_register_pdf' ? esc_html__( 'ط­ظپط¸ / ط·ط¨ط§ط¹ط© PDF', 'olama-registration' ) : esc_html__( 'ط·ط¨ط§ط¹ط©', 'olama-registration' ); ?></button>
+            <button onclick="window.print();"><?php echo $action === 'export_cash_register_pdf' ? esc_html__( 'حفظ / طباعة PDF', 'olama-registration' ) : esc_html__( 'طباعة', 'olama-registration' ); ?></button>
         </div>
-        <h1><?php esc_html_e( 'ط¬ط±ط¯ ط§ظ„طµظ†ط¯ظˆظ‚', 'olama-registration' ); ?></h1>
+        <h1><?php esc_html_e( 'جرد الصندوق', 'olama-registration' ); ?></h1>
         <div class="meta">
             <?php echo esc_html( $school_name ); ?> |
-            <?php esc_html_e( 'ط§ظ„ط¹ط§ظ… ط§ظ„ط¯ط±ط§ط³ظٹ:', 'olama-registration' ); ?> <?php echo esc_html( $year_label ); ?> |
-            <?php esc_html_e( 'ظ…ظ†:', 'olama-registration' ); ?> <?php echo esc_html( $cash_report['filters']['date_from'] ?: 'â€”' ); ?> |
-            <?php esc_html_e( 'ط¥ظ„ظ‰:', 'olama-registration' ); ?> <?php echo esc_html( $cash_report['filters']['date_to'] ?: 'â€”' ); ?>
+            <?php esc_html_e( 'العام الدراسي:', 'olama-registration' ); ?> <?php echo esc_html( $year_label ); ?> |
+            <?php esc_html_e( 'من:', 'olama-registration' ); ?> <?php echo esc_html( $cash_report['filters']['date_from'] ?: '—' ); ?> |
+            <?php esc_html_e( 'إلى:', 'olama-registration' ); ?> <?php echo esc_html( $cash_report['filters']['date_to'] ?: '—' ); ?>
         </div>
         <div class="summary">
-            <div class="box"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظ†ظ‚ط¯ظٹ', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $cash_summary['cash'] ) ); ?></strong></div>
-            <div class="box"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ط´ظٹظƒط§طھ', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $cash_summary['cheque'] ) ); ?></strong></div>
-            <div class="box"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ط¯ظپط¹ ط§ظ„ط¥ظ„ظƒطھط±ظˆظ†ظٹ', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $cash_summary['online'] ) ); ?></strong></div>
-            <div class="box"><?php esc_html_e( 'ط§ظ„ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ط¹ط§ظ…', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $cash_summary['total'] ) ); ?></strong></div>
-            <div class="box"><?php esc_html_e( 'ط¹ط¯ط¯ ط§ظ„ط­ط±ظƒط§طھ', 'olama-registration' ); ?><strong><?php echo esc_html( (int) $cash_summary['transaction_count'] ); ?></strong></div>
+            <div class="box"><?php esc_html_e( 'إجمالي النقدي', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $cash_summary['cash'] ) ); ?></strong></div>
+            <div class="box"><?php esc_html_e( 'إجمالي الشيكات', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $cash_summary['cheque'] ) ); ?></strong></div>
+            <div class="box"><?php esc_html_e( 'إجمالي الدفع الإلكتروني', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $cash_summary['online'] ) ); ?></strong></div>
+            <div class="box"><?php esc_html_e( 'الإجمالي العام', 'olama-registration' ); ?><strong><?php echo esc_html( $money( $cash_summary['total'] ) ); ?></strong></div>
+            <div class="box"><?php esc_html_e( 'عدد الحركات', 'olama-registration' ); ?><strong><?php echo esc_html( (int) $cash_summary['transaction_count'] ); ?></strong></div>
         </div>
         <?php olama_reg_render_cash_register_table( $cash_rows, $method_labels, $money ); ?>
         <?php if ( $action === 'export_cash_register_pdf' ) : ?>
@@ -377,38 +377,38 @@ function olama_reg_render_cash_register_table( array $rows, array $method_labels
         <table class="olama-reg-fin-table">
             <thead>
                 <tr>
-                    <th><?php esc_html_e( 'ط±ظ‚ظ… ط§ظ„ط³ظ†ط¯', 'olama-registration' ); ?></th>
-                    <th><?php esc_html_e( 'ط§ط³ظ… ط§ظ„ط·ط§ظ„ط¨', 'olama-registration' ); ?></th>
-                    <th><?php esc_html_e( 'ط±ظ‚ظ… ط§ظ„ط·ط§ظ„ط¨', 'olama-registration' ); ?></th>
-                    <th><?php esc_html_e( 'طھط§ط±ظٹط® ط§ظ„ظ‚ط¨ط¶', 'olama-registration' ); ?></th>
-                    <th><?php esc_html_e( 'ط·ط±ظٹظ‚ط© ط§ظ„ط¯ظپط¹', 'olama-registration' ); ?></th>
+                    <th><?php esc_html_e( 'رقم السند', 'olama-registration' ); ?></th>
+                    <th><?php esc_html_e( 'اسم الطالب', 'olama-registration' ); ?></th>
+                    <th><?php esc_html_e( 'رقم الطالب', 'olama-registration' ); ?></th>
+                    <th><?php esc_html_e( 'تاريخ القبض', 'olama-registration' ); ?></th>
+                    <th><?php esc_html_e( 'طريقة الدفع', 'olama-registration' ); ?></th>
                     <th><?php esc_html_e( 'طبيعة الحركة', 'olama-registration' ); ?></th>
                     <th><?php esc_html_e( 'قيمة الحركة', 'olama-registration' ); ?></th>
-                    <th><?php esc_html_e( 'ط±ظ‚ظ… ط§ظ„ظ…ط±ط¬ط¹', 'olama-registration' ); ?></th>
-                    <th><?php esc_html_e( 'ظ…ظ„ط§ط­ط¸ط§طھ', 'olama-registration' ); ?></th>
-                    <th><?php esc_html_e( 'ط§ظ„ظ…ط³طھظ„ظ…', 'olama-registration' ); ?></th>
+                    <th><?php esc_html_e( 'رقم المرجع', 'olama-registration' ); ?></th>
+                    <th><?php esc_html_e( 'ملاحظات', 'olama-registration' ); ?></th>
+                    <th><?php esc_html_e( 'المستلم', 'olama-registration' ); ?></th>
                 </tr>
             </thead>
             <tbody>
                 <?php if ( empty( $rows ) ) : ?>
                     <tr>
                         <td colspan="10" class="olama-reg-empty-state">
-                            <?php esc_html_e( 'ظ„ط§ طھظˆط¬ط¯ ط­ط±ظƒط§طھ ظ‚ط¨ط¶ ظ…ط·ط§ط¨ظ‚ط© ظ„ظ„ظپظ„ط§طھط± ط§ظ„ظ…ط­ط¯ط¯ط©.', 'olama-registration' ); ?>
+                            <?php esc_html_e( 'لا توجد حركات قبض مطابقة للفلاتر المحددة.', 'olama-registration' ); ?>
                         </td>
                     </tr>
                 <?php else : ?>
                     <?php foreach ( $rows as $row ) : ?>
                         <tr>
                             <td><strong>#<?php echo esc_html( $row->id ); ?></strong></td>
-                            <td><?php echo esc_html( $row->student_name ?: 'â€”' ); ?></td>
-                            <td><span class="olama-reg-uid-badge"><?php echo esc_html( $row->student_identifier ?: 'â€”' ); ?></span></td>
+                            <td><?php echo esc_html( $row->student_name ?: '—' ); ?></td>
+                            <td><span class="olama-reg-uid-badge"><?php echo esc_html( $row->student_identifier ?: '—' ); ?></span></td>
                             <td><?php echo esc_html( $row->payment_date ); ?></td>
                             <td><?php echo esc_html( $method_labels[ $row->report_method ] ?? $row->report_method ); ?></td>
                             <td><?php echo $row->movement_nature === 'reversal' ? esc_html__( 'عكس سند قبض', 'olama-registration' ) : esc_html__( 'سند قبض', 'olama-registration' ); ?></td>
                             <td style="color:<?php echo $row->amount < 0 ? '#c62828' : '#17823b'; ?>; font-weight:600;" dir="ltr"><?php echo esc_html( $money( $row->amount ) ); ?></td>
-                            <td><?php echo esc_html( $row->reference ?: 'â€”' ); ?></td>
-                            <td><?php echo esc_html( $row->notes ?: 'â€”' ); ?></td>
-                            <td><?php echo esc_html( $row->received_by_name ?: 'â€”' ); ?></td>
+                            <td><?php echo esc_html( $row->reference ?: '—' ); ?></td>
+                            <td><?php echo esc_html( $row->notes ?: '—' ); ?></td>
+                            <td><?php echo esc_html( $row->received_by_name ?: '—' ); ?></td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
@@ -470,7 +470,7 @@ function olama_reg_statement_text( string $key ): string {
 }
 }
 ?>
-<div class="wrap olama-reg-wrap" dir="rtl">
+<div class="wrap olama-reg-wrap" dir="<?php echo function_exists('olama_erp_rtl') && !olama_erp_rtl() ? 'ltr' : 'rtl'; ?>">
     <h1 class="oin-report-title">التقارير المالية · <?php echo esc_html($year_id ? $year_label : 'جميع السنوات'); ?></h1>
     <?php if (!$year_id || $year_id !== Olama_Reg_Fiscal_Year::active()) : ?>
         <p class="no-print"><strong>نطاق التقرير</strong>　<?php echo esc_html($year_id ? $year_label : 'جميع السنوات'); ?></p>
@@ -488,7 +488,7 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-filter"></span>
-                <?php esc_html_e( 'ظپظ„ط§طھط± ط¬ط±ط¯ ط§ظ„طµظ†ط¯ظˆظ‚', 'olama-registration' ); ?>
+                <?php esc_html_e( 'فلاتر جرد الصندوق', 'olama-registration' ); ?>
             </h3>
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
@@ -498,35 +498,35 @@ function olama_reg_statement_text( string $key ): string {
                     <option value="document" <?php selected($basis,'document'); ?>>سنة الفاتورة</option>
                 </select></label>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط§ظ„ط¹ط§ظ… ط§ظ„ط¯ط±ط§ط³ظٹ', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'العام الدراسي', 'olama-registration' ); ?></label>
                     <select name="year_id">
-                        <option value="0"><?php esc_html_e( 'ط¬ظ…ظٹط¹ ط§ظ„ط£ط¹ظˆط§ظ… ط§ظ„ط¯ط±ط§ط³ظٹط©', 'olama-registration' ); ?></option>
+                        <option value="0"><?php esc_html_e( 'جميع الأعوام الدراسية', 'olama-registration' ); ?></option>
                         <?php foreach ( $years as $y ) : ?>
                             <option value="<?php echo esc_attr( $y->id ); ?>" <?php selected( $year_id, $y->id ); ?>><?php echo esc_html( $y->year_name ); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ظ…ظ† طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'من تاريخ', 'olama-registration' ); ?></label>
                     <input type="date" name="date_from" value="<?php echo esc_attr( $cash_report['filters']['date_from'] ); ?>">
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط¥ظ„ظ‰ طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'إلى تاريخ', 'olama-registration' ); ?></label>
                     <input type="date" name="date_to" value="<?php echo esc_attr( $cash_report['filters']['date_to'] ); ?>">
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط·ط±ظٹظ‚ط© ط§ظ„ط¯ظپط¹', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'طريقة الدفع', 'olama-registration' ); ?></label>
                     <select name="method">
-                        <option value=""><?php esc_html_e( 'ط¬ظ…ظٹط¹ ط·ط±ظ‚ ط§ظ„ط¯ظپط¹', 'olama-registration' ); ?></option>
+                        <option value=""><?php esc_html_e( 'جميع طرق الدفع', 'olama-registration' ); ?></option>
                         <?php foreach ( $available_methods as $method_key => $method_label ) : ?>
                             <option value="<?php echo esc_attr( $method_key ); ?>" <?php selected( $cash_report['filters']['method'], $method_key ); ?>><?php echo esc_html( $method_label ); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط£ظ…ظٹظ† ط§ظ„طµظ†ط¯ظˆظ‚', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'أمين الصندوق', 'olama-registration' ); ?></label>
                     <select name="cashier_id">
-                        <option value="0"><?php esc_html_e( 'ط¬ظ…ظٹط¹ ط§ظ„ظ…ط³طھط®ط¯ظ…ظٹظ†', 'olama-registration' ); ?></option>
+                        <option value="0"><?php esc_html_e( 'جميع المستخدمين', 'olama-registration' ); ?></option>
                         <?php foreach ( $cashiers as $cashier ) : ?>
                             <option value="<?php echo esc_attr( $cashier->ID ); ?>" <?php selected( $cash_report['filters']['cashier_id'], $cashier->ID ); ?>><?php echo esc_html( $cashier->display_name ); ?></option>
                         <?php endforeach; ?>
@@ -535,7 +535,7 @@ function olama_reg_statement_text( string $key ): string {
                 <div class="olama-reg-field" style="justify-content:flex-end;">
                     <button type="submit" class="olama-reg-btn olama-reg-btn--primary">
                         <span class="dashicons dashicons-search"></span>
-                        <?php esc_html_e( 'ط¹ط±ط¶ ط§ظ„طھظ‚ط±ظٹط±', 'olama-registration' ); ?>
+                        <?php esc_html_e( 'عرض التقرير', 'olama-registration' ); ?>
                     </button>
                 </div>
             </form>
@@ -545,49 +545,49 @@ function olama_reg_statement_text( string $key ): string {
             <div class="olama-reg-metric-card olama-reg-metric-card--success">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-money-alt"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظ†ظ‚ط¯ظٹ', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'إجمالي النقدي', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( $money( $cash_summary['cash'] ) ); ?></div>
                 </div>
             </div>
             <div class="olama-reg-metric-card olama-reg-metric-card--warning">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-media-spreadsheet"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ط´ظٹظƒط§طھ', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'إجمالي الشيكات', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( $money( $cash_summary['cheque'] ) ); ?></div>
                 </div>
             </div>
             <div class="olama-reg-metric-card olama-reg-metric-card--primary">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-smartphone"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ط¯ظپط¹ ط§ظ„ط¥ظ„ظƒطھط±ظˆظ†ظٹ', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'إجمالي الدفع الإلكتروني', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( $money( $cash_summary['online'] ) ); ?></div>
                 </div>
             </div>
             <div class="olama-reg-metric-card">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-bank"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„طھط­ظˆظٹظ„ط§طھ', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'إجمالي التحويلات', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( $money( $cash_summary['bank_transfer'] ) ); ?></div>
                 </div>
             </div>
             <div class="olama-reg-metric-card olama-reg-metric-card--success">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-chart-line"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظ…ظ‚ط¨ظˆط¶ط§طھ', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'إجمالي المقبوضات', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( $money( $cash_summary['total'] ) ); ?></div>
                 </div>
             </div>
             <div class="olama-reg-metric-card">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-list-view"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¹ط¯ط¯ ط§ظ„ط­ط±ظƒط§طھ', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'عدد الحركات', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( (int) $cash_summary['transaction_count'] ); ?></div>
                 </div>
             </div>
         </div>
 
         <div class="olama-reg-fin-toolbar no-print">
-            <strong><?php esc_html_e( 'طھظپط§طµظٹظ„ ط­ط±ظƒط§طھ ط§ظ„ظ‚ط¨ط¶', 'olama-registration' ); ?></strong>
+            <strong><?php esc_html_e( 'تفاصيل حركات القبض', 'olama-registration' ); ?></strong>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <a class="olama-reg-btn olama-reg-btn--secondary" href="<?php echo $build_url( array_merge( $export_args, [ 'action' => 'export_cash_register_excel' ] ) ); ?>">
                     <span class="dashicons dashicons-media-spreadsheet"></span>
@@ -599,7 +599,7 @@ function olama_reg_statement_text( string $key ): string {
                 </a>
                 <a class="olama-reg-btn olama-reg-btn--secondary" target="_blank" href="<?php echo $build_url( array_merge( $export_args, [ 'action' => 'print_cash_register' ] ) ); ?>">
                     <span class="dashicons dashicons-printer"></span>
-                    <?php esc_html_e( 'ط·ط¨ط§ط¹ط©', 'olama-registration' ); ?>
+                    <?php esc_html_e( 'طباعة', 'olama-registration' ); ?>
                 </a>
             </div>
         </div>
@@ -607,7 +607,7 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-portfolio"></span>
-                <?php esc_html_e( 'ط¬ط±ط¯ ط§ظ„طµظ†ط¯ظˆظ‚', 'olama-registration' ); ?>
+                <?php esc_html_e( 'جرد الصندوق', 'olama-registration' ); ?>
             </h3>
             <?php olama_reg_render_cash_register_table( $cash_rows, $method_labels, $money ); ?>
         </div>
@@ -615,16 +615,16 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-filter"></span>
-                <?php esc_html_e( 'ظپظ„ط§طھط± ظƒط´ظپ ط­ط±ظƒط© ط§ظ„ط­ط³ط§ط¨ط§طھ', 'olama-registration' ); ?>
+                <?php esc_html_e( 'فلاتر كشف حركة الحسابات', 'olama-registration' ); ?>
             </h3>
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
                 <input type="hidden" name="report_tab" value="account_ledger">
                 <?php Olama_Reg_Fiscal_Year::selector($year_id); ?>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط§ظ„ط­ط³ط§ط¨ ط§ظ„ظ…ط§ظ„ظٹ', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'الحساب المالي', 'olama-registration' ); ?></label>
                     <select name="account_id">
-                        <option value="0"><?php esc_html_e( 'ط¬ظ…ظٹط¹ ط§ظ„ط­ط³ط§ط¨ط§طھ', 'olama-registration' ); ?></option>
+                        <option value="0"><?php esc_html_e( 'جميع الحسابات', 'olama-registration' ); ?></option>
                         <?php foreach ( $financial_accounts as $account ) : ?>
                             <option value="<?php echo esc_attr( $account->id ); ?>" <?php selected( $ledger_report['filters']['account_id'], $account->id ); ?>>
                                 <?php echo esc_html( $account->account_name ); ?>
@@ -633,17 +633,17 @@ function olama_reg_statement_text( string $key ): string {
                     </select>
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ظ…ظ† طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'من تاريخ', 'olama-registration' ); ?></label>
                     <input type="date" name="date_from" value="<?php echo esc_attr( $ledger_report['filters']['date_from'] ); ?>">
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط¥ظ„ظ‰ طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'إلى تاريخ', 'olama-registration' ); ?></label>
                     <input type="date" name="date_to" value="<?php echo esc_attr( $ledger_report['filters']['date_to'] ); ?>">
                 </div>
                 <div class="olama-reg-field" style="justify-content:flex-end;">
                     <button type="submit" class="olama-reg-btn olama-reg-btn--primary">
                         <span class="dashicons dashicons-search"></span>
-                        <?php esc_html_e( 'ط¹ط±ط¶ ط§ظ„ظƒط´ظپ', 'olama-registration' ); ?>
+                        <?php esc_html_e( 'عرض الكشف', 'olama-registration' ); ?>
                     </button>
                 </div>
             </form>
@@ -652,34 +652,34 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-list-view"></span>
-                <?php esc_html_e( 'ظƒط´ظپ ط­ط±ظƒط© ط§ظ„ط­ط³ط§ط¨ط§طھ ط§ظ„ظ…ط§ظ„ظٹط©', 'olama-registration' ); ?>
+                <?php esc_html_e( 'كشف حركة الحسابات المالية', 'olama-registration' ); ?>
             </h3>
             <div class="olama-reg-table-wrap">
                 <table class="olama-reg-fin-table">
                     <thead>
                         <tr>
-                            <th><?php esc_html_e( 'ط±ظ‚ظ… ط§ظ„ط­ط±ظƒط©', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„طھط§ط±ظٹط®', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ط­ط³ط§ط¨', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ظ†ظˆط¹ ط§ظ„ط­ط±ظƒط©', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ظ…طµط¯ط±', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ظˆط§ط±ط¯', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'طµط§ط¯ط±', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ط±طµظٹط¯', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'رقم الحركة', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'التاريخ', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الحساب', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'نوع الحركة', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'المصدر', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'وارد', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'صادر', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الرصيد', 'olama-registration' ); ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if ( empty( $ledger_rows ) ) : ?>
-                            <tr><td colspan="8" class="olama-reg-empty-state"><?php esc_html_e( 'ظ„ط§ طھظˆط¬ط¯ ط­ط±ظƒط§طھ ظ…ط§ظ„ظٹط© ظ…ط·ط§ط¨ظ‚ط©.', 'olama-registration' ); ?></td></tr>
+                            <tr><td colspan="8" class="olama-reg-empty-state"><?php esc_html_e( 'لا توجد حركات مالية مطابقة.', 'olama-registration' ); ?></td></tr>
                         <?php else : foreach ( $ledger_rows as $row ) : ?>
                             <tr>
                                 <td><strong><?php echo esc_html( $row->movement_no ); ?></strong></td>
                                 <td><?php echo esc_html( $row->movement_date ); ?></td>
-                                <td><?php echo esc_html( $row->account_name ?: 'â€”' ); ?></td>
+                                <td><?php echo esc_html( $row->account_name ?: '—' ); ?></td>
                                 <td><?php echo esc_html( $row->movement_type ); ?></td>
                                 <td><?php echo esc_html( $row->payment_no ?: '#' . (int) $row->source_id ); ?></td>
-                                <td class="olama-reg-text--success"><?php echo $row->direction === 'in' ? esc_html( $money( $row->amount ) ) : 'â€”'; ?></td>
-                                <td style="color:#c62828;"><?php echo $row->direction === 'out' ? esc_html( $money( $row->amount ) ) : 'â€”'; ?></td>
+                                <td class="olama-reg-text--success"><?php echo $row->direction === 'in' ? esc_html( $money( $row->amount ) ) : '—'; ?></td>
+                                <td style="color:#c62828;"><?php echo $row->direction === 'out' ? esc_html( $money( $row->amount ) ) : '—'; ?></td>
                                 <td><strong><?php echo esc_html( $money( $row->running_balance ) ); ?></strong></td>
                             </tr>
                         <?php endforeach; endif; ?>
@@ -907,7 +907,7 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-filter"></span>
-                <?php esc_html_e( 'ظپظ„ط§طھط± طھظ‚ط±ظٹط± ط§ظ„ط¥ظٹطµط§ظ„ط§طھ', 'olama-registration' ); ?>
+                <?php esc_html_e( 'فلاتر تقرير الإيصالات', 'olama-registration' ); ?>
             </h3>
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
@@ -918,35 +918,35 @@ function olama_reg_statement_text( string $key ): string {
                     <option value="document" <?php selected($basis,'document'); ?>>سنة الفاتورة</option>
                 </select></label>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ظ…ظ† طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'من تاريخ', 'olama-registration' ); ?></label>
                     <input type="date" name="date_from" value="<?php echo esc_attr( $receipt_report['filters']['date_from'] ); ?>">
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط¥ظ„ظ‰ طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'إلى تاريخ', 'olama-registration' ); ?></label>
                     <input type="date" name="date_to" value="<?php echo esc_attr( $receipt_report['filters']['date_to'] ); ?>">
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط·ط±ظٹظ‚ط© ط§ظ„ط¯ظپط¹', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'طريقة الدفع', 'olama-registration' ); ?></label>
                     <select name="method">
-                        <option value=""><?php esc_html_e( 'ط¬ظ…ظٹط¹ ط§ظ„ط·ط±ظ‚', 'olama-registration' ); ?></option>
+                        <option value=""><?php esc_html_e( 'جميع الطرق', 'olama-registration' ); ?></option>
                         <?php foreach ( $available_methods as $method_key => $method_label ) : ?>
                             <option value="<?php echo esc_attr( $method_key ); ?>" <?php selected( $receipt_report['filters']['method'], $method_key ); ?>><?php echo esc_html( $method_label ); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط§ظ„ط­ط§ظ„ط©', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'الحالة', 'olama-registration' ); ?></label>
                     <select name="status">
-                        <option value=""><?php esc_html_e( 'ط¬ظ…ظٹط¹ ط§ظ„ط­ط§ظ„ط§طھ', 'olama-registration' ); ?></option>
+                        <option value=""><?php esc_html_e( 'جميع الحالات', 'olama-registration' ); ?></option>
                         <?php foreach ( [ 'posted', 'pending_review', 'reversed', 'cancelled' ] as $status_key ) : ?>
                             <option value="<?php echo esc_attr( $status_key ); ?>" <?php selected( $receipt_report['filters']['status'], $status_key ); ?>><?php echo esc_html( Olama_Reg_Billing_Payment::get_status_label( $status_key ) ); ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط§ظ„ط­ط³ط§ط¨ ط§ظ„ظ…ط§ظ„ظٹ', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'الحساب المالي', 'olama-registration' ); ?></label>
                     <select name="account_id">
-                        <option value="0"><?php esc_html_e( 'ط¬ظ…ظٹط¹ ط§ظ„ط­ط³ط§ط¨ط§طھ', 'olama-registration' ); ?></option>
+                        <option value="0"><?php esc_html_e( 'جميع الحسابات', 'olama-registration' ); ?></option>
                         <?php foreach ( $financial_accounts as $account ) : ?>
                             <option value="<?php echo esc_attr( $account->id ); ?>" <?php selected( $receipt_report['filters']['account_id'], $account->id ); ?>><?php echo esc_html( $account->account_name ); ?></option>
                         <?php endforeach; ?>
@@ -955,7 +955,7 @@ function olama_reg_statement_text( string $key ): string {
                 <div class="olama-reg-field" style="justify-content:flex-end;">
                     <button type="submit" class="olama-reg-btn olama-reg-btn--primary">
                         <span class="dashicons dashicons-search"></span>
-                        <?php esc_html_e( 'ط¹ط±ط¶ ط§ظ„طھظ‚ط±ظٹط±', 'olama-registration' ); ?>
+                        <?php esc_html_e( 'عرض التقرير', 'olama-registration' ); ?>
                     </button>
                 </div>
             </form>
@@ -964,37 +964,37 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-media-document"></span>
-                <?php esc_html_e( 'طھظ‚ط±ظٹط± ط§ظ„ط¥ظٹطµط§ظ„ط§طھ', 'olama-registration' ); ?>
+                <?php esc_html_e( 'تقرير الإيصالات', 'olama-registration' ); ?>
             </h3>
             <div class="olama-reg-table-wrap">
                 <table class="olama-reg-fin-table">
                     <thead>
                         <tr>
-                            <th><?php esc_html_e( 'ط±ظ‚ظ… ط§ظ„ط¥ظٹطµط§ظ„', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„طھط§ط±ظٹط®', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ظپط§طھظˆط±ط©', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط·ط±ظٹظ‚ط© ط§ظ„ط¯ظپط¹', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ط­ط§ظ„ط©', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ط­ط³ط§ط¨', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط¬ظ„ط³ط© ط§ظ„طµظ†ط¯ظˆظ‚', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ظ…ط¨ظ„ط؛', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ظ…ط³طھط®ط¯ظ…', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'رقم الإيصال', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'التاريخ', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الفاتورة', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'طريقة الدفع', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الحالة', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الحساب', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'جلسة الصندوق', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'المبلغ', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'المستخدم', 'olama-registration' ); ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if ( empty( $receipt_rows ) ) : ?>
-                            <tr><td colspan="9" class="olama-reg-empty-state"><?php esc_html_e( 'ظ„ط§ طھظˆط¬ط¯ ط¥ظٹطµط§ظ„ط§طھ ظ…ط·ط§ط¨ظ‚ط©.', 'olama-registration' ); ?></td></tr>
+                            <tr><td colspan="9" class="olama-reg-empty-state"><?php esc_html_e( 'لا توجد إيصالات مطابقة.', 'olama-registration' ); ?></td></tr>
                         <?php else : foreach ( $receipt_rows as $row ) : ?>
                             <tr>
                                 <td><strong><?php echo esc_html( $row->payment_no ?: '#' . (int) $row->id ); ?></strong></td>
                                 <td><?php echo esc_html( $row->payment_date ); ?></td>
-                                <td><?php echo esc_html( $row->invoice_number ?: 'â€”' ); ?></td>
+                                <td><?php echo esc_html( $row->invoice_number ?: '—' ); ?></td>
                                 <td><?php echo esc_html( $method_labels[ $row->method ] ?? $row->method ); ?></td>
                                 <td><?php echo esc_html( Olama_Reg_Billing_Payment::get_status_label( $row->status ?: 'posted' ) ); ?></td>
-                                <td><?php echo esc_html( $row->account_name ?: 'â€”' ); ?></td>
-                                <td><?php echo esc_html( $row->session_no ?: 'â€”' ); ?></td>
+                                <td><?php echo esc_html( $row->account_name ?: '—' ); ?></td>
+                                <td><?php echo esc_html( $row->session_no ?: '—' ); ?></td>
                                 <td class="olama-reg-text--success"><?php echo esc_html( $money( $row->amount ) ); ?></td>
-                                <td><?php echo esc_html( $row->received_by_name ?: 'â€”' ); ?></td>
+                                <td><?php echo esc_html( $row->received_by_name ?: '—' ); ?></td>
                             </tr>
                         <?php endforeach; endif; ?>
                     </tbody>
@@ -1005,7 +1005,7 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-filter"></span>
-                <?php esc_html_e( 'ظپظ„ط§طھط± طھط®طµظٹطµط§طھ ط§ظ„ط¯ظپط¹ط§طھ', 'olama-registration' ); ?>
+                <?php esc_html_e( 'فلاتر تخصيصات الدفعات', 'olama-registration' ); ?>
             </h3>
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
@@ -1016,17 +1016,17 @@ function olama_reg_statement_text( string $key ): string {
                     <option value="document" <?php selected($basis,'document'); ?>>سنة الفاتورة</option>
                 </select></label>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ظ…ظ† طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'من تاريخ', 'olama-registration' ); ?></label>
                     <input type="date" name="date_from" value="<?php echo esc_attr( $allocation_report['filters']['date_from'] ); ?>">
                 </div>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط¥ظ„ظ‰ طھط§ط±ظٹط®', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'إلى تاريخ', 'olama-registration' ); ?></label>
                     <input type="date" name="date_to" value="<?php echo esc_attr( $allocation_report['filters']['date_to'] ); ?>">
                 </div>
                 <div class="olama-reg-field" style="justify-content:flex-end;">
                     <button type="submit" class="olama-reg-btn olama-reg-btn--primary">
                         <span class="dashicons dashicons-search"></span>
-                        <?php esc_html_e( 'ط¹ط±ط¶ ط§ظ„طھظ‚ط±ظٹط±', 'olama-registration' ); ?>
+                        <?php esc_html_e( 'عرض التقرير', 'olama-registration' ); ?>
                     </button>
                 </div>
             </form>
@@ -1035,32 +1035,32 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-networking"></span>
-                <?php esc_html_e( 'طھط®طµظٹطµط§طھ ط§ظ„ط¯ظپط¹ط§طھ ط¹ظ„ظ‰ ط§ظ„ط£ظ‚ط³ط§ط·', 'olama-registration' ); ?>
+                <?php esc_html_e( 'تخصيصات الدفعات على الأقساط', 'olama-registration' ); ?>
             </h3>
             <p>كل سطر يمثل تخصيصاً. قد يتكرر السند عند توزيعه على عدة أقساط. للجرد حسب السند استخدم كشف الحركات اليومية.</p>
             <div class="olama-reg-table-wrap">
                 <table class="olama-reg-fin-table">
                     <thead>
                         <tr>
-                            <th><?php esc_html_e( 'ط§ظ„ط¥ظٹطµط§ظ„', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ظپط§طھظˆط±ط©', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ظ‚ط³ط·', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'طھط§ط±ظٹط® ط§ظ„ط§ط³طھط­ظ‚ط§ظ‚', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط·ط±ظٹظ‚ط© ط§ظ„ط¯ظپط¹', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط­ط§ظ„ط© ط§ظ„ط¯ظپط¹ط©', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'طھط§ط±ظٹط® ط§ظ„طھط®طµظٹطµ', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ظ…ط¨ظ„ط؛', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الإيصال', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الفاتورة', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'القسط', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'تاريخ الاستحقاق', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'طريقة الدفع', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'حالة الدفعة', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'تاريخ التخصيص', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'المبلغ', 'olama-registration' ); ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if ( empty( $allocation_rows ) ) : ?>
-                            <tr><td colspan="8" class="olama-reg-empty-state"><?php esc_html_e( 'ظ„ط§ طھظˆط¬ط¯ طھط®طµظٹطµط§طھ ظ…ط·ط§ط¨ظ‚ط©.', 'olama-registration' ); ?></td></tr>
+                            <tr><td colspan="8" class="olama-reg-empty-state"><?php esc_html_e( 'لا توجد تخصيصات مطابقة.', 'olama-registration' ); ?></td></tr>
                         <?php else : foreach ( $allocation_rows as $row ) : ?>
                             <tr>
                                 <td><strong><?php echo esc_html( $row->payment_no ?: '#' . (int) $row->payment_id ); ?></strong></td>
-                                <td><?php echo esc_html( $row->invoice_number ?: 'â€”' ); ?></td>
-                                <td><?php echo esc_html( $row->installment_no ?: 'â€”' ); ?></td>
-                                <td><?php echo esc_html( $row->due_date ?: 'â€”' ); ?></td>
+                                <td><?php echo esc_html( $row->invoice_number ?: '—' ); ?></td>
+                                <td><?php echo esc_html( $row->installment_no ?: '—' ); ?></td>
+                                <td><?php echo esc_html( $row->due_date ?: '—' ); ?></td>
                                 <td><?php echo esc_html( $method_labels[ $row->method ] ?? $row->method ); ?></td>
                                 <td><?php echo esc_html( Olama_Reg_Billing_Payment::get_status_label( $row->payment_status ?: 'posted' ) ); ?></td>
                                 <td><?php echo esc_html( $row->allocation_date ); ?></td>
@@ -1075,7 +1075,7 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-filter"></span>
-                <?php esc_html_e( 'ظپظ„ط§طھط± ط§ظ„ط´ظٹظƒط§طھ', 'olama-registration' ); ?>
+                <?php esc_html_e( 'فلاتر الشيكات', 'olama-registration' ); ?>
             </h3>
             <form method="get" class="olama-reg-grid olama-reg-grid--compact">
                 <input type="hidden" name="page" value="olama-registration-reports">
@@ -1086,10 +1086,10 @@ function olama_reg_statement_text( string $key ): string {
                     <option value="document" <?php selected($basis,'document'); ?>>سنة الفاتورة</option>
                 </select></label>
                 <div class="olama-reg-field">
-                    <label><?php esc_html_e( 'ط­ط§ظ„ط© ط§ظ„ط´ظٹظƒ', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'حالة الشيك', 'olama-registration' ); ?></label>
                     <select name="cheque_status">
-                        <option value=""><?php esc_html_e( 'ط¬ظ…ظٹط¹ ط§ظ„ط­ط§ظ„ط§طھ', 'olama-registration' ); ?></option>
-                        <?php foreach ( [ 'received' => __( 'ظ…ط³طھظ„ظ…', 'olama-registration' ), 'cleared' => __( 'ظ…ط­طµظ„', 'olama-registration' ), 'bounced' => __( 'ظ…ط±طھط¬ط¹', 'olama-registration' ), 'cancelled' => __( 'ظ…ظ„ط؛ظٹ', 'olama-registration' ) ] as $status_key => $status_label ) : ?>
+                        <option value=""><?php esc_html_e( 'جميع الحالات', 'olama-registration' ); ?></option>
+                        <?php foreach ( [ 'received' => __( 'مستلم', 'olama-registration' ), 'cleared' => __( 'محصل', 'olama-registration' ), 'bounced' => __( 'مرتجع', 'olama-registration' ), 'cancelled' => __( 'ملغي', 'olama-registration' ) ] as $status_key => $status_label ) : ?>
                             <option value="<?php echo esc_attr( $status_key ); ?>" <?php selected( $cheque_report['filters']['status'], $status_key ); ?>><?php echo esc_html( $status_label ); ?></option>
                         <?php endforeach; ?>
                     </select>
@@ -1097,7 +1097,7 @@ function olama_reg_statement_text( string $key ): string {
                 <div class="olama-reg-field" style="justify-content:flex-end;">
                     <button type="submit" class="olama-reg-btn olama-reg-btn--primary">
                         <span class="dashicons dashicons-search"></span>
-                        <?php esc_html_e( 'ط¹ط±ط¶ ط§ظ„طھظ‚ط±ظٹط±', 'olama-registration' ); ?>
+                        <?php esc_html_e( 'عرض التقرير', 'olama-registration' ); ?>
                     </button>
                 </div>
             </form>
@@ -1106,34 +1106,34 @@ function olama_reg_statement_text( string $key ): string {
         <div class="olama-reg-section">
             <h3 class="olama-reg-section-title">
                 <span class="dashicons dashicons-tickets-alt"></span>
-                <?php esc_html_e( 'طھظ‚ط±ظٹط± ط§ظ„ط´ظٹظƒط§طھ', 'olama-registration' ); ?>
+                <?php esc_html_e( 'تقرير الشيكات', 'olama-registration' ); ?>
             </h3>
             <div class="olama-reg-table-wrap">
                 <table class="olama-reg-fin-table">
                     <thead>
                         <tr>
-                            <th><?php esc_html_e( 'ط±ظ‚ظ… ط§ظ„ط´ظٹظƒ', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ط¨ظ†ظƒ', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'طھط§ط±ظٹط® ط§ظ„ط§ط³طھط­ظ‚ط§ظ‚', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ط¥ظٹطµط§ظ„', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ظپط§طھظˆط±ط©', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ط­ط³ط§ط¨', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط­ط§ظ„ط© ط§ظ„ط´ظٹظƒ', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط­ط§ظ„ط© ط§ظ„ط¯ظپط¹ط©', 'olama-registration' ); ?></th>
-                            <th><?php esc_html_e( 'ط§ظ„ظ…ط¨ظ„ط؛', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'رقم الشيك', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'البنك', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'تاريخ الاستحقاق', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الإيصال', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الفاتورة', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'الحساب', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'حالة الشيك', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'حالة الدفعة', 'olama-registration' ); ?></th>
+                            <th><?php esc_html_e( 'المبلغ', 'olama-registration' ); ?></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if ( empty( $cheque_rows ) ) : ?>
-                            <tr><td colspan="9" class="olama-reg-empty-state"><?php esc_html_e( 'ظ„ط§ طھظˆط¬ط¯ ط´ظٹظƒط§طھ ظ…ط·ط§ط¨ظ‚ط©.', 'olama-registration' ); ?></td></tr>
+                            <tr><td colspan="9" class="olama-reg-empty-state"><?php esc_html_e( 'لا توجد شيكات مطابقة.', 'olama-registration' ); ?></td></tr>
                         <?php else : foreach ( $cheque_rows as $row ) : ?>
                             <tr>
-                                <td><strong><?php echo esc_html( $row->cheque_no ?: 'â€”' ); ?></strong></td>
-                                <td><?php echo esc_html( $row->bank_name ?: 'â€”' ); ?></td>
-                                <td><?php echo esc_html( $row->due_date ?: 'â€”' ); ?></td>
+                                <td><strong><?php echo esc_html( $row->cheque_no ?: '—' ); ?></strong></td>
+                                <td><?php echo esc_html( $row->bank_name ?: '—' ); ?></td>
+                                <td><?php echo esc_html( $row->due_date ?: '—' ); ?></td>
                                 <td><?php echo esc_html( $row->payment_no ?: '#' . (int) $row->payment_id ); ?></td>
-                                <td><?php echo esc_html( $row->invoice_number ?: 'â€”' ); ?></td>
-                                <td><?php echo esc_html( $row->account_name ?: 'â€”' ); ?></td>
+                                <td><?php echo esc_html( $row->invoice_number ?: '—' ); ?></td>
+                                <td><?php echo esc_html( $row->account_name ?: '—' ); ?></td>
                                 <td><?php echo esc_html( Olama_Reg_Status_Labels::label( $row->status, 'cheque' ) ); ?></td>
                                 <td><?php echo esc_html( Olama_Reg_Billing_Payment::get_status_label( $row->payment_status ?: 'posted' ) ); ?></td>
                                 <td class="olama-reg-text--success"><?php echo esc_html( $money( $row->amount ) ); ?></td>
@@ -1149,9 +1149,9 @@ function olama_reg_statement_text( string $key ): string {
                 <input type="hidden" name="page" value="olama-registration-reports">
                 <input type="hidden" name="report_tab" value="dashboard">
                 <div class="olama-reg-filter-group">
-                    <label><?php esc_html_e( 'ط§ظ„ط¹ط§ظ… ط§ظ„ط¯ط±ط§ط³ظٹ ط§ظ„ظ…ط³طھظ‡ط¯ظپ:', 'olama-registration' ); ?></label>
+                    <label><?php esc_html_e( 'العام الدراسي المستهدف:', 'olama-registration' ); ?></label>
                     <select name="year_id" class="olama-reg-filter-input">
-                        <option value="0"><?php esc_html_e( 'ط¬ظ…ظٹط¹ ط§ظ„ط£ط¹ظˆط§ظ… ط§ظ„ط¯ط±ط§ط³ظٹط©', 'olama-registration' ); ?></option>
+                        <option value="0"><?php esc_html_e( 'جميع الأعوام الدراسية', 'olama-registration' ); ?></option>
                         <?php foreach ( $years as $y ) : ?>
                             <option value="<?php echo esc_attr( $y->id ); ?>" <?php selected( $year_id, $y->id ); ?>>
                                 <?php echo esc_html( $y->year_name ); ?>
@@ -1162,7 +1162,7 @@ function olama_reg_statement_text( string $key ): string {
                 <div class="olama-reg-filter-group">
                     <button type="submit" class="olama-reg-btn olama-reg-btn--primary">
                         <span class="dashicons dashicons-chart-bar"></span>
-                        <?php esc_html_e( 'ط¹ط±ط¶ ط§ظ„طھظ‚ط±ظٹط±', 'olama-registration' ); ?>
+                        <?php esc_html_e( 'عرض التقرير', 'olama-registration' ); ?>
                     </button>
                 </div>
             </form>
@@ -1172,35 +1172,35 @@ function olama_reg_statement_text( string $key ): string {
             <div class="olama-reg-metric-card olama-reg-metric-card--primary">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-media-text"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ط±ط³ظˆظ… ط§ظ„ظ…ظپظˆطھط±ط©', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'إجمالي الرسوم المفوترة', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( $money( $metrics['total_invoiced'] ) ); ?></div>
                 </div>
             </div>
             <div class="olama-reg-metric-card olama-reg-metric-card--success">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-money-alt"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ظ…ط¨ط§ظ„ط؛ ط§ظ„ظ…ط­طµظ„ط©', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'إجمالي المبالغ المحصلة', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( $money( $metrics['total_collected'] ) ); ?></div>
                 </div>
             </div>
             <div class="olama-reg-metric-card olama-reg-metric-card--warning">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-analytics"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط°ظ…ظ… ظ…ط¯ظٹظ†ط© ظ…ط³طھط­ظ‚ط©', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ذمم مدينة مستحقة', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( $money( $metrics['total_receivables'] ) ); ?></div>
                 </div>
             </div>
             <div class="olama-reg-metric-card olama-reg-metric-card--danger">
                 <div class="olama-reg-metric-icon"><span class="dashicons dashicons-warning"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ط°ظ…ظ… ط§ظ„ظ…طھط£ط®ط±ط©', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'إجمالي الذمم المتأخرة', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value"><?php echo esc_html( $money( $metrics['total_overdue'] ) ); ?></div>
                 </div>
             </div>
             <div class="olama-reg-metric-card" style="background:#f1f5f9; border-left:4px solid #94a3b8;">
                 <div class="olama-reg-metric-icon" style="background:#e2e8f0; color:#64748b;"><span class="dashicons dashicons-tag"></span></div>
                 <div class="olama-reg-metric-content">
-                    <div class="olama-reg-metric-title"><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„ط®طµظˆظ…ط§طھ ط§ظ„ظ…ظ…ظ†ظˆط­ط©', 'olama-registration' ); ?></div>
+                    <div class="olama-reg-metric-title"><?php esc_html_e( 'إجمالي الخصومات الممنوحة', 'olama-registration' ); ?></div>
                     <div class="olama-reg-metric-value" style="color:#475569;"><?php echo esc_html( $money( $metrics['total_discount'] ) ); ?></div>
                 </div>
             </div>
@@ -1208,13 +1208,13 @@ function olama_reg_statement_text( string $key ): string {
 
         <div class="olama-reg-split-grid">
             <div class="olama-reg-section" style="margin:0;">
-                <h3 class="olama-reg-section-title"><span class="dashicons dashicons-calendar-alt"></span><?php esc_html_e( 'ط­ط±ظƒط© ط§ظ„طھط­طµظٹظ„ ط§ظ„ط´ظ‡ط±ظٹ', 'olama-registration' ); ?></h3>
+                <h3 class="olama-reg-section-title"><span class="dashicons dashicons-calendar-alt"></span><?php esc_html_e( 'حركة التحصيل الشهري', 'olama-registration' ); ?></h3>
                 <div class="olama-reg-table-wrap">
                     <table class="olama-reg-fin-table">
-                        <thead><tr><th><?php esc_html_e( 'ط§ظ„ط´ظ‡ط±', 'olama-registration' ); ?></th><th><?php esc_html_e( 'ط§ظ„ظ…ط¨ظ„ط؛ ط§ظ„ظ…ط­طµظ„', 'olama-registration' ); ?></th></tr></thead>
+                        <thead><tr><th><?php esc_html_e( 'الشهر', 'olama-registration' ); ?></th><th><?php esc_html_e( 'المبلغ المحصل', 'olama-registration' ); ?></th></tr></thead>
                         <tbody>
                             <?php if ( empty( $monthly ) ) : ?>
-                                <tr><td colspan="2" class="olama-reg-empty-state"><?php esc_html_e( 'ظ„ط§ طھظˆط¬ط¯ ط­ط±ظƒط§طھ طھط­طµظٹظ„ ظپظٹ ط§ظ„ظپطھط±ط© ط§ظ„ظ…ط­ط¯ط¯ط©.', 'olama-registration' ); ?></td></tr>
+                                <tr><td colspan="2" class="olama-reg-empty-state"><?php esc_html_e( 'لا توجد حركات تحصيل في الفترة المحددة.', 'olama-registration' ); ?></td></tr>
                             <?php else : foreach ( $monthly as $m ) : ?>
                                 <tr><td><strong><?php echo esc_html( $m['month'] ); ?></strong></td><td class="olama-reg-text--success"><?php echo esc_html( $money( $m['amount'] ) ); ?></td></tr>
                             <?php endforeach; endif; ?>
@@ -1223,13 +1223,13 @@ function olama_reg_statement_text( string $key ): string {
                 </div>
             </div>
             <div class="olama-reg-section" style="margin:0;">
-                <h3 class="olama-reg-section-title"><span class="dashicons dashicons-bank"></span><?php esc_html_e( 'طھظˆط²ظٹط¹ ط·ط±ظ‚ ط§ظ„ط¯ظپط¹ ظˆط§ظ„ط³ط¯ط§ط¯', 'olama-registration' ); ?></h3>
+                <h3 class="olama-reg-section-title"><span class="dashicons dashicons-bank"></span><?php esc_html_e( 'توزيع طرق الدفع والسداد', 'olama-registration' ); ?></h3>
                 <div class="olama-reg-table-wrap">
                     <table class="olama-reg-fin-table">
-                        <thead><tr><th><?php esc_html_e( 'ط·ط±ظٹظ‚ط© ط§ظ„ط¯ظپط¹', 'olama-registration' ); ?></th><th><?php esc_html_e( 'ط¹ط¯ط¯ ط§ظ„ط­ط±ظƒط§طھ', 'olama-registration' ); ?></th><th><?php esc_html_e( 'ط¥ط¬ظ…ط§ظ„ظٹ ط§ظ„طھط­طµظٹظ„', 'olama-registration' ); ?></th></tr></thead>
+                        <thead><tr><th><?php esc_html_e( 'طريقة الدفع', 'olama-registration' ); ?></th><th><?php esc_html_e( 'عدد الحركات', 'olama-registration' ); ?></th><th><?php esc_html_e( 'إجمالي التحصيل', 'olama-registration' ); ?></th></tr></thead>
                         <tbody>
                             <?php if ( empty( $methods ) ) : ?>
-                                <tr><td colspan="3" class="olama-reg-empty-state"><?php esc_html_e( 'ظ„ط§ طھظˆط¬ط¯ ط­ط±ظƒط§طھ ط³ط¯ط§ط¯ ظ…ط³ط¬ظ„ط©.', 'olama-registration' ); ?></td></tr>
+                                <tr><td colspan="3" class="olama-reg-empty-state"><?php esc_html_e( 'لا توجد حركات سداد مسجلة.', 'olama-registration' ); ?></td></tr>
                             <?php else : foreach ( $methods as $met ) : ?>
                                 <tr>
                                     <td><strong><?php echo esc_html( $method_labels[ $met['method'] ] ?? $met['method'] ); ?></strong></td>
@@ -1244,13 +1244,13 @@ function olama_reg_statement_text( string $key ): string {
         </div>
 
         <div class="olama-reg-section">
-            <h3 class="olama-reg-section-title"><span class="dashicons dashicons-clock"></span><?php esc_html_e( 'ط£ط¹ظ…ط§ط± ط§ظ„ط¯ظٹظˆظ† ظˆط§ظ„ط°ظ…ظ… ط§ظ„ظ…طھط£ط®ط±ط© ط§ظ„ط³ط¯ط§ط¯', 'olama-registration' ); ?></h3>
+            <h3 class="olama-reg-section-title"><span class="dashicons dashicons-clock"></span><?php esc_html_e( 'أعمار الديون والذمم المتأخرة السداد', 'olama-registration' ); ?></h3>
             <p>تعرض أعمار الديون الرصيد المتبقي اليوم لفواتير السنة المختارة. راجع تبويب الإقفال لمعرفة الرصيد في نهاية السنة.</p>
             <div class="olama-reg-aging-grid">
-                <div class="olama-reg-aging-card olama-reg-aging-card--30"><div class="olama-reg-aging-title"><?php esc_html_e( 'ظ…طھط£ط®ط± (1 - 30 ظٹظˆظ…)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_30'] ) ); ?></div></div>
-                <div class="olama-reg-aging-card olama-reg-aging-card--60"><div class="olama-reg-aging-title"><?php esc_html_e( 'ظ…طھط£ط®ط± (31 - 60 ظٹظˆظ…)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_60'] ) ); ?></div></div>
-                <div class="olama-reg-aging-card olama-reg-aging-card--90"><div class="olama-reg-aging-title"><?php esc_html_e( 'ظ…طھط£ط®ط± (61 - 90 ظٹظˆظ…)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_90'] ) ); ?></div></div>
-                <div class="olama-reg-aging-card olama-reg-aging-card--90-plus"><div class="olama-reg-aging-title"><?php esc_html_e( 'ظ…طھط£ط®ط± ط¬ط¯ط§ظ‹ (ط£ظƒط«ط± ظ…ظ† 90 ظٹظˆظ…)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_90_plus'] ) ); ?></div></div>
+                <div class="olama-reg-aging-card olama-reg-aging-card--30"><div class="olama-reg-aging-title"><?php esc_html_e( 'متأخر (1 - 30 يوم)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_30'] ) ); ?></div></div>
+                <div class="olama-reg-aging-card olama-reg-aging-card--60"><div class="olama-reg-aging-title"><?php esc_html_e( 'متأخر (31 - 60 يوم)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_60'] ) ); ?></div></div>
+                <div class="olama-reg-aging-card olama-reg-aging-card--90"><div class="olama-reg-aging-title"><?php esc_html_e( 'متأخر (61 - 90 يوم)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_90'] ) ); ?></div></div>
+                <div class="olama-reg-aging-card olama-reg-aging-card--90-plus"><div class="olama-reg-aging-title"><?php esc_html_e( 'متأخر جداً (أكثر من 90 يوم)', 'olama-registration' ); ?></div><div class="olama-reg-aging-val"><?php echo esc_html( $money( $aging['band_90_plus'] ) ); ?></div></div>
             </div>
         </div>
     <?php endif; ?>

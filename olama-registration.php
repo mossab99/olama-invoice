@@ -236,3 +236,14 @@ add_action( 'admin_init', function() {
 
     wp_die( '<h1>تم تحديث حالة الفواتير بنجاح!</h1><p>تم إعادة احتساب المجاميع وتحديث حالة الفواتير بناءً على السندات الموجودة.</p>', 'تم التحديث' );
 });
+
+
+// Keep portal work scoped to the same review page permission.
+add_filter('olama_portal_tasks', static function ($tasks, $user, $actions) {
+    if (!isset($actions['billing.payment_review']) ||
+        !(current_user_can('olama_page_registration_payment_review') || current_user_can('manage_options'))) return $tasks;
+    global $wpdb;
+    $pending = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}olama_payments WHERE status='pending_review'");
+    if ($pending) $tasks['billing.payment_review'] = (function_exists('olama_erp_rtl') && olama_erp_rtl() ? 'بانتظار المراجعة' : 'Pending review') . ' · ' . $pending;
+    return $tasks;
+}, 10, 3);
